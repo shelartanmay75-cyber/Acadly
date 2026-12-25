@@ -382,24 +382,7 @@ Acadly is designed with security and controlled access as core requirements.
 
 ---
 
-## 12. Future Enhancements
 
-- AI-based timetable and notice extraction.
-- Automated academic document processing.
-- Advanced division-wise analytics.
-- Email and browser push notifications.
-- Google Calendar integration.
-- Multiple managers with delegated permissions.
-
----
-
-## Project Status
-
-**Currently in planning and initial development.**
-
-Acadly aims to create a scalable and centralised academic coordination ecosystem that makes academic information easier to manage, distribute, access, and track.
-
----
 
 <p align="center">
   <strong>Acadly</strong><br/>
