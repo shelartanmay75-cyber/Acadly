@@ -13,6 +13,7 @@ import authRouter from "./routes/auth.routes";
 import dashboardRouter from "./routes/dashboard.routes";
 import roleRouter from "./routes/role.routes";
 import studentRouter from "./routes/student.routes";
+import timetableRouter from "./routes/timetable.routes";
 
 function getAllowedOrigins(): Set<string> {
   const configured = (process.env.FRONTEND_URL ?? "http://localhost:5173")
@@ -78,6 +79,9 @@ export function createApp(): express.Express {
 
   // Centralised assignment creation, listing & publishing routes.
   app.use("/api/assignments", assignmentRouter);
+
+  // Scoped weekly timetable management routes.
+  app.use("/api/timetable", timetableRouter);
 
   // 404 handler for unknown routes.
   app.use((_req: Request, res: Response) => {
