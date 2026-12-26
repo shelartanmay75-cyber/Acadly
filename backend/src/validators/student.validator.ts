@@ -1,5 +1,9 @@
 import type { StudentStatus } from "@prisma/client";
-import type { PreRegisterStudentInput } from "../types/student.types";
+import type {
+  PreRegisterStudentInput,
+  StudentListFilters,
+  UpdateStudentInput,
+} from "../types/student.types";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -165,13 +169,7 @@ export function validatePreRegisterPayload(
 }
 
 export function validateStudentListFilters(query: Record<string, unknown>): {
-  filters?: {
-    institutionId?: string;
-    departmentId?: string;
-    divisionId?: string;
-    academicYear?: string;
-    status?: StudentStatus;
-  };
+  filters?: StudentListFilters;
   errors: string[];
 } {
   const errors: string[] = [];
@@ -204,6 +202,26 @@ export function validateStudentListFilters(query: Record<string, unknown>): {
     typeof query.status === "string" && query.status.trim()
       ? query.status.trim().toUpperCase()
       : undefined;
+  const search =
+    typeof query.search === "string" && query.search.trim()
+      ? query.search.trim().slice(0, 120)
+      : undefined;
+
+  const pageRaw =
+    typeof query.page === "string" && query.page.trim()
+      ? Number(query.page)
+      : 1;
+  const pageSizeRaw =
+    typeof query.pageSize === "string" && query.pageSize.trim()
+      ? Number(query.pageSize)
+      : 15;
+
+  if (!Number.isInteger(pageRaw) || pageRaw < 1) {
+    errors.push("page must be a positive integer.");
+  }
+  if (!Number.isInteger(pageSizeRaw) || pageSizeRaw < 1 || pageSizeRaw > 100) {
+    errors.push("pageSize must be an integer between 1 and 100.");
+  }
 
   if (institutionId && !isValidUuid(institutionId)) {
     errors.push("institutionId filter must be a valid UUID.");
@@ -233,6 +251,128 @@ export function validateStudentListFilters(query: Record<string, unknown>): {
       divisionId,
       academicYear,
       status: statusRaw as StudentStatus | undefined,
+      search,
+      page: pageRaw,
+      pageSize: pageSizeRaw,
     },
   };
+}
+
+export function validateUpdateStudentPayload(
+  body: unknown
+): { data?: UpdateStudentInput; errors: string[] } {
+  const errors: string[] = [];
+  const validStatuses: ReadonlySet<string> = new Set([
+    "PENDING",
+    "ACTIVE",
+    "INACTIVE",
+    "GRADUATED",
+    "TRANSFERRED",
+    "SUSPENDED",
+  ]);
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { errors: ["Request body must be a JSON object."] };
+  }
+
+  const record = body as Record<string, unknown>;
+  const data: UpdateStudentInput = {};
+
+  if ("fullName" in record) {
+    const val =
+      typeof record.fullName === "string" ? record.fullName.trim() : "";
+    if (val.length < 2 || val.length > 120) {
+      errors.push("fullName must be between 2 and 120 characters.");
+    } else {
+      data.fullName = val;
+    }
+  }
+
+  if ("rollNumber" in record) {
+    const val =
+      typeof record.rollNumber === "string" ? record.rollNumber.trim() : "";
+    if (val.length < 1 || val.length > 40) {
+      errors.push("rollNumber must be between 1 and 40 characters.");
+    } else {
+      data.rollNumber = val;
+    }
+  }
+
+  if ("departmentId" in record) {
+    const val =
+      typeof record.departmentId === "string" ? record.departmentId.trim() : "";
+    if (!isValidUuid(val)) {
+      errors.push("departmentId must be a valid UUID.");
+    } else {
+      data.departmentId = val;
+    }
+  }
+
+  if ("divisionId" in record) {
+    const val =
+      typeof record.divisionId === "string" ? record.divisionId.trim() : "";
+    if (!isValidUuid(val)) {
+      errors.push("divisionId must be a valid UUID.");
+    } else {
+      data.divisionId = val;
+    }
+  }
+
+  if ("academicYear" in record) {
+    const val =
+      typeof record.academicYear === "string" ? record.academicYear.trim() : "";
+    if (!isValidAcademicYear(val)) {
+      errors.push("academicYear must follow a valid format such as 2026-2027.");
+    } else {
+      data.academicYear = val;
+    }
+  }
+
+  if ("enrollmentNumber" in record) {
+    if (record.enrollmentNumber === null || record.enrollmentNumber === "") {
+      data.enrollmentNumber = null;
+    } else if (typeof record.enrollmentNumber === "string") {
+      const val = record.enrollmentNumber.trim();
+      if (val.length > 60) {
+        errors.push("enrollmentNumber must be at most 60 characters.");
+      } else {
+        data.enrollmentNumber = val || null;
+      }
+    } else {
+      errors.push("enrollmentNumber must be a string or null.");
+    }
+  }
+
+  if ("admissionYear" in record) {
+    if (record.admissionYear === null || record.admissionYear === "") {
+      data.admissionYear = null;
+    } else {
+      const parsed = parseAdmissionYear(record.admissionYear);
+      if (parsed.error) {
+        errors.push(parsed.error);
+      } else {
+        data.admissionYear = parsed.value ?? null;
+      }
+    }
+  }
+
+  if ("status" in record) {
+    const val =
+      typeof record.status === "string" ? record.status.trim().toUpperCase() : "";
+    if (!validStatuses.has(val)) {
+      errors.push(`Invalid status "${String(record.status)}".`);
+    } else {
+      data.status = val as StudentStatus;
+    }
+  }
+
+  if (errors.length > 0) {
+    return { errors };
+  }
+
+  if (Object.keys(data).length === 0) {
+    return { errors: ["Provide at least one editable student field to update."] };
+  }
+
+  return { data, errors: [] };
 }

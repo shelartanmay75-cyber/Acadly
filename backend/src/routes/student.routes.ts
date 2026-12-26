@@ -7,9 +7,11 @@ import express, {
 import multer from "multer";
 import {
   handleGetStudentById,
+  handleGetStudentOptions,
   handleImportStudentsCsv,
   handleListStudents,
   handlePreRegisterStudent,
+  handleUpdateStudent,
 } from "../controllers/student.controller";
 import { PERMISSIONS } from "../config/permissions";
 import { authenticateRequest } from "../middleware/auth.middleware";
@@ -93,6 +95,11 @@ studentRouter.get(
   requirePermission(PERMISSIONS.STUDENT_READ_SCOPED),
   handleListStudents
 );
+studentRouter.get(
+  "/options",
+  requirePermission(PERMISSIONS.STUDENT_READ_SCOPED),
+  handleGetStudentOptions
+);
 studentRouter.post(
   "/pre-register",
   requirePermission(PERMISSIONS.STUDENT_MANAGE),
@@ -112,6 +119,12 @@ studentRouter.get(
   "/:studentId",
   requireStudentRecordAccess((req) => String(req.params.studentId ?? "")),
   handleGetStudentById
+);
+studentRouter.patch(
+  "/:studentId",
+  requirePermission(PERMISSIONS.STUDENT_MANAGE),
+  requireStudentRecordAccess((req) => String(req.params.studentId ?? "")),
+  handleUpdateStudent
 );
 
 export default studentRouter;

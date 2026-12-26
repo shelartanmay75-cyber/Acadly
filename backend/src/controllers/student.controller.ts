@@ -2,15 +2,18 @@ import type { Request, Response } from "express";
 import { DatabaseConnectionError } from "../config/prisma";
 import {
   getStudentProfileById,
+  getStudentScopeOptions,
   importStudentsFromCsv,
   listStudentsInScope,
   preRegisterStudent,
   StudentServiceError,
+  updateStudentRecord,
 } from "../services/student.service";
 import {
   isValidUuid,
   validatePreRegisterPayload,
   validateStudentListFilters,
+  validateUpdateStudentPayload,
 } from "../validators/student.validator";
 
 function handleStudentError(res: Response, error: unknown): void {
@@ -177,10 +180,85 @@ export async function handleListStudents(
   }
 
   try {
-    const students = await listStudentsInScope(req.auth, validation.filters);
+    const result = await listStudentsInScope(req.auth, validation.filters);
     res.status(200).json({
       success: true,
-      data: { students },
+      data: result,
+    });
+  } catch (error) {
+    handleStudentError(res, error);
+  }
+}
+
+export async function handleGetStudentOptions(
+  req: Request,
+  res: Response
+): Promise<void> {
+  if (!req.auth) {
+    res.status(401).json({
+      success: false,
+      error: { code: "MISSING_TOKEN", message: "Authentication required." },
+    });
+    return;
+  }
+
+  try {
+    const options = await getStudentScopeOptions(req.auth);
+    res.status(200).json({
+      success: true,
+      data: options,
+    });
+  } catch (error) {
+    handleStudentError(res, error);
+  }
+}
+
+export async function handleUpdateStudent(
+  req: Request,
+  res: Response
+): Promise<void> {
+  if (!req.auth) {
+    res.status(401).json({
+      success: false,
+      error: { code: "MISSING_TOKEN", message: "Authentication required." },
+    });
+    return;
+  }
+
+  const studentId = String(req.params.studentId ?? "").trim();
+  if (!isValidUuid(studentId)) {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "studentId must be a valid UUID.",
+      },
+    });
+    return;
+  }
+
+  const validation = validateUpdateStudentPayload(req.body);
+  if (!validation.data) {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "Student update data is invalid.",
+        details: validation.errors,
+      },
+    });
+    return;
+  }
+
+  try {
+    const student = await updateStudentRecord(
+      req.auth,
+      studentId,
+      validation.data
+    );
+    res.status(200).json({
+      success: true,
+      data: { student },
     });
   } catch (error) {
     handleStudentError(res, error);

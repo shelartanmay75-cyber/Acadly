@@ -1,4 +1,4 @@
-import { Prisma, type StudentStatus } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { getPrismaClient } from "../config/prisma";
 import {
   type ImportedStudentSummary,
@@ -6,6 +6,8 @@ import {
   type RejectedStudentRow,
   REQUIRED_STUDENT_CSV_COLUMNS,
   type StudentImportResult,
+  type StudentListFilters,
+  type UpdateStudentInput,
 } from "../types/student.types";
 import type { AuthenticatedAcadlyUser } from "../types/auth.types";
 import { CsvParseError, parseCsv } from "../utils/csv.util";
@@ -843,17 +845,12 @@ export async function importStudentsFromCsv(
 
 /**
  * Lists pre-registered/enrolled students strictly within the authenticated
- * manager's authorised institution, department, and division scope.
+ * manager's authorised institution, department, and division scope with
+ * server-side search and pagination.
  */
 export async function listStudentsInScope(
   auth: AuthenticatedAcadlyUser,
-  filters: {
-    institutionId?: string;
-    departmentId?: string;
-    divisionId?: string;
-    academicYear?: string;
-    status?: StudentStatus;
-  }
+  filters: StudentListFilters
 ) {
   const prisma = getPrismaClient();
 
@@ -897,62 +894,507 @@ export async function listStudentsInScope(
     }
 
     if (scopeClauses.length === 0) {
-      return [];
+      return {
+        students: [],
+        pagination: {
+          page: filters.page,
+          pageSize: filters.pageSize,
+          totalCount: 0,
+          totalPages: 0,
+        },
+      };
     }
   }
 
-  return prisma.student.findMany({
-    where: {
-      ...(scopeClauses.length > 0 ? { OR: scopeClauses } : {}),
-      ...(filters.institutionId ? { institutionId: filters.institutionId } : {}),
-      ...(filters.departmentId ? { departmentId: filters.departmentId } : {}),
-      ...(filters.divisionId ? { divisionId: filters.divisionId } : {}),
-      ...(filters.academicYear
-        ? { currentAcademicYear: filters.academicYear }
-        : {}),
-      ...(filters.status ? { status: filters.status } : {}),
+  const andClauses: Prisma.StudentWhereInput[] = [];
+  if (scopeClauses.length > 0) {
+    andClauses.push({ OR: scopeClauses });
+  }
+  if (filters.search) {
+    andClauses.push({
+      OR: [
+        { rollNumber: { contains: filters.search, mode: "insensitive" } },
+        {
+          user: {
+            fullName: { contains: filters.search, mode: "insensitive" },
+          },
+        },
+        {
+          user: {
+            email: { contains: filters.search, mode: "insensitive" },
+          },
+        },
+      ],
+    });
+  }
+
+  const where: Prisma.StudentWhereInput = {
+    ...(andClauses.length > 0 ? { AND: andClauses } : {}),
+    ...(filters.institutionId ? { institutionId: filters.institutionId } : {}),
+    ...(filters.departmentId ? { departmentId: filters.departmentId } : {}),
+    ...(filters.divisionId ? { divisionId: filters.divisionId } : {}),
+    ...(filters.academicYear
+      ? { currentAcademicYear: filters.academicYear }
+      : {}),
+    ...(filters.status ? { status: filters.status } : {}),
+  };
+
+  const skip = (filters.page - 1) * filters.pageSize;
+
+  const [students, totalCount] = await Promise.all([
+    prisma.student.findMany({
+      where,
+      select: {
+        id: true,
+        rollNumber: true,
+        enrollmentNumber: true,
+        admissionYear: true,
+        currentAcademicYear: true,
+        status: true,
+        enrolledAt: true,
+        createdAt: true,
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            avatarUrl: true,
+            accountStatus: true,
+          },
+        },
+        institution: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+          },
+        },
+        department: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+          },
+        },
+        division: {
+          select: {
+            id: true,
+            name: true,
+            academicYear: true,
+          },
+        },
+      },
+      orderBy: [{ currentAcademicYear: "desc" }, { rollNumber: "asc" }],
+      skip,
+      take: filters.pageSize,
+    }),
+    prisma.student.count({ where }),
+  ]);
+
+  return {
+    students,
+    pagination: {
+      page: filters.page,
+      pageSize: filters.pageSize,
+      totalCount,
+      totalPages: totalCount === 0 ? 0 : Math.ceil(totalCount / filters.pageSize),
     },
+  };
+}
+
+/**
+ * Returns only the institutions, departments, divisions, and academic years
+ * inside the authenticated manager's authorised scope for filter/form selects.
+ */
+export async function getStudentScopeOptions(auth: AuthenticatedAcadlyUser) {
+  const prisma = getPrismaClient();
+
+  const managedInstIds = auth.isPlatformAdmin
+    ? undefined
+    : getManagedInstitutionIds(auth);
+
+  if (
+    !auth.isPlatformAdmin &&
+    (!managedInstIds || managedInstIds.length === 0)
+  ) {
+    return {
+      institutions: [],
+      departments: [],
+      divisions: [],
+      academicYears: [],
+    };
+  }
+
+  const divisionScopeClauses: Prisma.DivisionWhereInput[] = [];
+  if (!auth.isPlatformAdmin) {
+    for (const membership of auth.institutionRoles) {
+      if (membership.role === "SUPER_ADMIN") {
+        divisionScopeClauses.push({ institutionId: membership.institutionId });
+      } else if (membership.role === "MANAGER") {
+        const manager = auth.managerProfiles.find(
+          (m) => m.institutionId === membership.institutionId
+        );
+        if (!manager) continue;
+        for (const scope of manager.scopes) {
+          if (scope.scopeType === "INSTITUTION") {
+            divisionScopeClauses.push({
+              institutionId: membership.institutionId,
+            });
+          } else if (scope.scopeType === "DEPARTMENT" && scope.departmentId) {
+            divisionScopeClauses.push({
+              institutionId: membership.institutionId,
+              departmentId: scope.departmentId,
+            });
+          } else if (scope.scopeType === "DIVISION" && scope.divisionId) {
+            divisionScopeClauses.push({
+              institutionId: membership.institutionId,
+              id: scope.divisionId,
+            });
+          }
+        }
+      }
+    }
+
+    if (divisionScopeClauses.length === 0) {
+      return {
+        institutions: [],
+        departments: [],
+        divisions: [],
+        academicYears: [],
+      };
+    }
+  }
+
+  const [institutions, divisions] = await Promise.all([
+    prisma.institution.findMany({
+      where: {
+        status: "ACTIVE",
+        ...(managedInstIds ? { id: { in: managedInstIds } } : {}),
+      },
+      select: { id: true, code: true, name: true },
+      orderBy: { name: "asc" },
+    }),
+    prisma.division.findMany({
+      where: {
+        isActive: true,
+        ...(divisionScopeClauses.length > 0
+          ? { OR: divisionScopeClauses }
+          : {}),
+      },
+      select: {
+        id: true,
+        institutionId: true,
+        departmentId: true,
+        name: true,
+        academicYear: true,
+        department: {
+          select: { id: true, code: true, name: true, institutionId: true },
+        },
+      },
+      orderBy: [{ academicYear: "desc" }, { name: "asc" }],
+    }),
+  ]);
+
+  const deptMap = new Map<
+    string,
+    { id: string; institutionId: string; code: string; name: string }
+  >();
+  const yearSet = new Set<string>();
+
+  for (const div of divisions) {
+    deptMap.set(div.department.id, {
+      id: div.department.id,
+      institutionId: div.department.institutionId,
+      code: div.department.code,
+      name: div.department.name,
+    });
+    yearSet.add(div.academicYear);
+  }
+
+  return {
+    institutions,
+    departments: Array.from(deptMap.values()).sort((a, b) =>
+      a.name.localeCompare(b.name)
+    ),
+    divisions: divisions.map((d) => ({
+      id: d.id,
+      institutionId: d.institutionId,
+      departmentId: d.departmentId,
+      name: d.name,
+      academicYear: d.academicYear,
+    })),
+    academicYears: Array.from(yearSet).sort().reverse(),
+  };
+}
+
+/**
+ * Updates permitted academic fields on a student record strictly inside the
+ * manager's authorised scope. Never alters email, authProviderId, or roles.
+ */
+export async function updateStudentRecord(
+  auth: AuthenticatedAcadlyUser,
+  studentId: string,
+  input: UpdateStudentInput
+) {
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.student.findUnique({
+    where: { id: studentId },
     select: {
       id: true,
+      userId: true,
+      institutionId: true,
+      departmentId: true,
+      divisionId: true,
       rollNumber: true,
       enrollmentNumber: true,
-      admissionYear: true,
       currentAcademicYear: true,
       status: true,
-      enrolledAt: true,
-      createdAt: true,
-      user: {
-        select: {
-          id: true,
-          fullName: true,
-          email: true,
-          accountStatus: true,
-        },
-      },
-      institution: {
-        select: {
-          id: true,
-          code: true,
-          name: true,
-        },
-      },
-      department: {
-        select: {
-          id: true,
-          code: true,
-          name: true,
-        },
-      },
-      division: {
-        select: {
-          id: true,
-          name: true,
-          academicYear: true,
-        },
-      },
+      user: { select: { id: true, accountStatus: true, authProviderId: true } },
     },
-    orderBy: [{ currentAcademicYear: "desc" }, { rollNumber: "asc" }],
   });
+
+  if (!existing) {
+    throw new StudentServiceError("NOT_FOUND", "Student record not found.", 404);
+  }
+
+  if (
+    !canManageDivision(
+      auth,
+      existing.institutionId,
+      existing.departmentId,
+      existing.divisionId
+    )
+  ) {
+    throw new StudentServiceError(
+      "FORBIDDEN_SCOPE",
+      "You are not authorised to modify this student record.",
+      403
+    );
+  }
+
+  const targetDeptId = input.departmentId ?? existing.departmentId;
+  const targetDivId = input.divisionId ?? existing.divisionId;
+  const targetAcademicYear =
+    input.academicYear ?? existing.currentAcademicYear ?? "";
+  const targetRoll = input.rollNumber ?? existing.rollNumber;
+
+  if (
+    targetDeptId !== existing.departmentId ||
+    targetDivId !== existing.divisionId ||
+    (input.academicYear && input.academicYear !== existing.currentAcademicYear)
+  ) {
+    const targetDivision = await prisma.division.findFirst({
+      where: {
+        id: targetDivId,
+        institutionId: existing.institutionId,
+        departmentId: targetDeptId,
+        isActive: true,
+      },
+      select: { id: true, name: true, academicYear: true },
+    });
+
+    if (!targetDivision) {
+      throw new StudentServiceError(
+        "INVALID_DIVISION",
+        "Target division was not found, is inactive, or does not belong to the selected department and institution.",
+        400
+      );
+    }
+
+    if (
+      targetAcademicYear &&
+      targetDivision.academicYear !== targetAcademicYear
+    ) {
+      throw new StudentServiceError(
+        "ACADEMIC_YEAR_MISMATCH",
+        `Division "${targetDivision.name}" belongs to academic year "${targetDivision.academicYear}", not "${targetAcademicYear}".`,
+        400
+      );
+    }
+
+    if (
+      !canManageDivision(
+        auth,
+        existing.institutionId,
+        targetDeptId,
+        targetDivId
+      )
+    ) {
+      throw new StudentServiceError(
+        "FORBIDDEN_SCOPE",
+        "You are not authorised to move students into the target department or division.",
+        403
+      );
+    }
+  }
+
+  if (targetDivId !== existing.divisionId || targetRoll !== existing.rollNumber) {
+    const dupRoll = await prisma.student.findUnique({
+      where: {
+        divisionId_rollNumber: {
+          divisionId: targetDivId,
+          rollNumber: targetRoll,
+        },
+      },
+      select: { id: true },
+    });
+
+    if (dupRoll && dupRoll.id !== existing.id) {
+      throw new StudentServiceError(
+        "DUPLICATE_ROLL_NUMBER",
+        `Roll number "${targetRoll}" is already assigned in the target division.`,
+        409
+      );
+    }
+  }
+
+  if (
+    input.enrollmentNumber !== undefined &&
+    input.enrollmentNumber !== null &&
+    input.enrollmentNumber !== existing.enrollmentNumber
+  ) {
+    const dupEnroll = await prisma.student.findFirst({
+      where: {
+        institutionId: existing.institutionId,
+        enrollmentNumber: input.enrollmentNumber,
+      },
+      select: { id: true },
+    });
+
+    if (dupEnroll && dupEnroll.id !== existing.id) {
+      throw new StudentServiceError(
+        "DUPLICATE_ENROLLMENT_NUMBER",
+        `Enrollment number "${input.enrollmentNumber}" is already registered in this institution.`,
+        409
+      );
+    }
+  }
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      if (input.fullName !== undefined || input.status !== undefined) {
+        const userUpdate: Prisma.UserUpdateInput = {};
+        if (input.fullName !== undefined) {
+          userUpdate.fullName = input.fullName;
+        }
+        if (input.status === "INACTIVE" || input.status === "SUSPENDED") {
+          userUpdate.accountStatus =
+            input.status === "SUSPENDED" ? "SUSPENDED" : "DEACTIVATED";
+        } else if (
+          input.status === "ACTIVE" ||
+          input.status === "PENDING"
+        ) {
+          userUpdate.accountStatus = existing.user.authProviderId
+            ? "ACTIVE"
+            : "PENDING";
+        }
+        await tx.user.update({
+          where: { id: existing.userId },
+          data: userUpdate,
+        });
+      }
+
+      if (input.status !== undefined) {
+        const roleStatus =
+          input.status === "INACTIVE" || input.status === "SUSPENDED"
+            ? "REVOKED"
+            : "ACTIVE";
+        await tx.userInstitutionRole.updateMany({
+          where: {
+            userId: existing.userId,
+            institutionId: existing.institutionId,
+            role: "STUDENT",
+          },
+          data: { status: roleStatus },
+        });
+      }
+
+      const updated = await tx.student.update({
+        where: { id: existing.id },
+        data: {
+          ...(input.rollNumber !== undefined
+            ? { rollNumber: input.rollNumber }
+            : {}),
+          ...(input.departmentId !== undefined
+            ? { departmentId: targetDeptId }
+            : {}),
+          ...(input.divisionId !== undefined
+            ? { divisionId: targetDivId }
+            : {}),
+          ...(input.academicYear !== undefined
+            ? { currentAcademicYear: input.academicYear }
+            : {}),
+          ...(input.enrollmentNumber !== undefined
+            ? { enrollmentNumber: input.enrollmentNumber }
+            : {}),
+          ...(input.admissionYear !== undefined
+            ? { admissionYear: input.admissionYear }
+            : {}),
+          ...(input.status !== undefined
+            ? {
+                status: input.status,
+                deactivatedAt:
+                  input.status === "INACTIVE" || input.status === "SUSPENDED"
+                    ? new Date()
+                    : null,
+              }
+            : {}),
+        },
+        select: {
+          id: true,
+          userId: true,
+          rollNumber: true,
+          enrollmentNumber: true,
+          admissionYear: true,
+          currentAcademicYear: true,
+          status: true,
+          enrolledAt: true,
+          createdAt: true,
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              email: true,
+              avatarUrl: true,
+              accountStatus: true,
+            },
+          },
+          institution: { select: { id: true, code: true, name: true } },
+          department: { select: { id: true, code: true, name: true } },
+          division: { select: { id: true, name: true, academicYear: true } },
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          institutionId: existing.institutionId,
+          actorUserId: auth.userId,
+          action: "UPDATE",
+          entityType: "STUDENT",
+          entityId: existing.id,
+          summary: `Updated student record ${updated.rollNumber}.`,
+          metadata: {
+            updatedFields: Object.keys(input),
+          },
+        },
+      });
+
+      return updated;
+    });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      throw new StudentServiceError(
+        "DUPLICATE_REGISTRATION",
+        "A student with the same roll number or enrollment number already exists.",
+        409
+      );
+    }
+    throw error;
+  }
 }
 
 /**

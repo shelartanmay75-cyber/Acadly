@@ -9,6 +9,7 @@ import { LandingPage } from "./pages/auth/LandingPage";
 import { LoginPage } from "./pages/auth/LoginPage";
 import { ManagerDashboardPage } from "./pages/manager/ManagerDashboardPage";
 import { ManagerPlaceholderPage } from "./pages/manager/ManagerPlaceholderPage";
+import { StudentsPage } from "./pages/manager/StudentsPage";
 import { ProtectedRoute } from "./routes/ProtectedRoute";
 import { PublicOnlyRoute } from "./routes/PublicOnlyRoute";
 
@@ -32,8 +33,12 @@ export function App() {
               <Route path="/app" element={<AuthenticatedHomePage />} />
               <Route path="/manager" element={<ManagerLayout />}>
                 <Route index element={<ManagerDashboardPage />} />
+                <Route path="students" element={<StudentsPage />} />
                 {ALL_MANAGER_NAV_ITEMS.filter(
-                  (item) => item.path && item.path !== "/manager"
+                  (item) =>
+                    item.path &&
+                    item.path !== "/manager" &&
+                    item.path !== "/manager/students"
                 ).map((item) => (
                   <Route
                     key={item.id}

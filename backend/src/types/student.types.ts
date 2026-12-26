@@ -25,6 +25,28 @@ export interface PreRegisterStudentInput {
   status?: "PENDING" | "INACTIVE";
 }
 
+export interface UpdateStudentInput {
+  fullName?: string;
+  rollNumber?: string;
+  departmentId?: string;
+  divisionId?: string;
+  academicYear?: string;
+  enrollmentNumber?: string | null;
+  admissionYear?: number | null;
+  status?: StudentStatus;
+}
+
+export interface StudentListFilters {
+  institutionId?: string;
+  departmentId?: string;
+  divisionId?: string;
+  academicYear?: string;
+  status?: StudentStatus;
+  search?: string;
+  page: number;
+  pageSize: number;
+}
+
 export interface ImportedStudentSummary {
   rowNumber?: number;
   studentId: string;
