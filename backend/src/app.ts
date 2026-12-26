@@ -4,6 +4,7 @@ import express, {
   type Response,
 } from "express";
 import authRouter from "./routes/auth.routes";
+import studentRouter from "./routes/student.routes";
 
 function getAllowedOrigins(): Set<string> {
   const configured = (process.env.FRONTEND_URL ?? "http://localhost:5173")
@@ -52,6 +53,9 @@ export function createApp(): express.Express {
 
   // Authentication lifecycle routes.
   app.use("/api/auth", authRouter);
+
+  // Manager-only student pre-registration & CSV import routes.
+  app.use("/api/students", studentRouter);
 
   // 404 handler for unknown routes.
   app.use((_req: Request, res: Response) => {

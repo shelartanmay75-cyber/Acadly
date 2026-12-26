@@ -216,15 +216,51 @@ const acadlyUserInclude = {
   },
 };
 
+function hasAuthorisedAcadlyProfile(user: {
+  isPlatformAdmin: boolean;
+  memberships: Array<{ institutionId: string; role: string }>;
+  managerProfiles: Array<{ institutionId: string }>;
+  studentProfiles: Array<{ institutionId: string }>;
+}): boolean {
+  if (user.isPlatformAdmin) {
+    return true;
+  }
+
+  const hasSuperAdminRole = user.memberships.some(
+    (m) => m.role === "SUPER_ADMIN"
+  );
+  if (hasSuperAdminRole) {
+    return true;
+  }
+
+  const hasAuthorisedManager = user.managerProfiles.some((profile) =>
+    user.memberships.some(
+      (m) => m.institutionId === profile.institutionId && m.role === "MANAGER"
+    )
+  );
+  if (hasAuthorisedManager) {
+    return true;
+  }
+
+  const hasApprovedStudent = user.studentProfiles.some((profile) =>
+    user.memberships.some(
+      (m) => m.institutionId === profile.institutionId && m.role === "STUDENT"
+    )
+  );
+  return hasApprovedStudent;
+}
+
 /**
  * Maps a verified Supabase Auth identity to an existing Acadly `User` record.
  *
  * Security invariants:
  * - Google authentication proves identity only; it NEVER creates new users
  *   with privileges and NEVER assigns/elevates roles.
- * - Pre-registered records (where `authProviderId` is null) are linked by
- *   verified email on first sign-in without altering roles or admin flags.
- * - Rejects conflicting `authProviderId` bindings to prevent account takeover.
+ * - Pre-registered records (where `authProviderId` is null) must hold an
+ *   approved registration (Student `PENDING`/`ACTIVE`, active Manager, or
+ *   Super Admin) and are linked atomically by verified email on first sign-in.
+ * - Rejects conflicting `authProviderId` bindings and prevents race conditions
+ *   so one user can never claim another student's registration.
  */
 export async function resolveAcadlyUser(
   identity: VerifiedAuthIdentity
@@ -253,7 +289,7 @@ export async function resolveAcadlyUser(
     if (!existingByEmail) {
       throw new AuthError(
         "UNREGISTERED_ACCOUNT",
-        "No authorised Acadly account is registered for this email address.",
+        "No authorised Acadly registration is found for this email address.",
         403
       );
     }
@@ -280,16 +316,62 @@ export async function resolveAcadlyUser(
       );
     }
 
-    user = await prisma.user.update({
-      where: { id: existingByEmail.id },
-      data: {
-        authProviderId: identity.supabaseUserId,
-        authProvider: identity.provider,
-        avatarUrl: existingByEmail.avatarUrl ?? identity.avatarUrl,
-        lastLoginAt: new Date(),
-      },
-      include: acadlyUserInclude,
+    if (!hasAuthorisedAcadlyProfile(existingByEmail)) {
+      throw new AuthError(
+        "UNREGISTERED_ACCOUNT",
+        "No approved student or manager registration is active for this email address.",
+        403
+      );
+    }
+
+    const now = new Date();
+    const linkedUser = await prisma.$transaction(async (tx) => {
+      // Atomic conditional claim prevents two concurrent sign-ins from racing
+      // to link the same pre-registered account.
+      const claim = await tx.user.updateMany({
+        where: {
+          id: existingByEmail.id,
+          authProviderId: null,
+        },
+        data: {
+          authProviderId: identity.supabaseUserId,
+          authProvider: identity.provider,
+          avatarUrl: existingByEmail.avatarUrl ?? identity.avatarUrl,
+          accountStatus:
+            existingByEmail.accountStatus === "PENDING"
+              ? "ACTIVE"
+              : existingByEmail.accountStatus,
+          lastLoginAt: now,
+        },
+      });
+
+      if (claim.count !== 1) {
+        throw new AuthError(
+          "ACCOUNT_LINK_CONFLICT",
+          "This Acadly registration has already been claimed by another sign-in.",
+          403
+        );
+      }
+
+      // Activate pre-registered student records linked to this verified account.
+      await tx.student.updateMany({
+        where: {
+          userId: existingByEmail.id,
+          status: "PENDING",
+        },
+        data: {
+          status: "ACTIVE",
+          enrolledAt: now,
+        },
+      });
+
+      return tx.user.findUniqueOrThrow({
+        where: { id: existingByEmail.id },
+        include: acadlyUserInclude,
+      });
     });
+
+    user = linkedUser;
   } else {
     if (
       user.accountStatus === "SUSPENDED" ||
@@ -298,6 +380,14 @@ export async function resolveAcadlyUser(
       throw new AuthError(
         "ACCOUNT_INACTIVE",
         "Your Acadly account is currently inactive. Contact your academic manager.",
+        403
+      );
+    }
+
+    if (!hasAuthorisedAcadlyProfile(user)) {
+      throw new AuthError(
+        "UNREGISTERED_ACCOUNT",
+        "No approved student or manager registration is active for this account.",
         403
       );
     }
