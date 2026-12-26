@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   ChevronLeft,
@@ -14,6 +15,7 @@ import {
   Search,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { Button } from "../../components/common/Button";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
@@ -37,7 +39,9 @@ import type {
   ResourceType,
 } from "../../types/resource";
 
-const PAGE_SIZE = 15;
+const PAGE_SIZE_OPTIONS = [10, 15, 25, 50] as const;
+const DEFAULT_PAGE_SIZE = 15;
+type ResourceSortValue = "createdAt:desc" | "createdAt:asc" | "title:asc" | "title:desc";
 
 function formatFileSize(bytes: number): string {
   if (bytes <= 0) return "—";
@@ -71,18 +75,35 @@ function renderFileTypeIcon(type: ResourceType) {
 }
 
 export function ResourcesPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [options, setOptions] = useState<ResourceOptions | null>(null);
-  const [searchInput, setSearchInput] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [subjectId, setSubjectId] = useState("");
-  const [divisionId, setDivisionId] = useState("");
-  const [category, setCategory] = useState<ResourceType | "">("");
-  const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState(() => searchParams.get("search") ?? "");
+  const [debouncedSearch, setDebouncedSearch] = useState(
+    () => (searchParams.get("search") ?? "").trim()
+  );
+  const [subjectId, setSubjectId] = useState(() => searchParams.get("subjectId") ?? "");
+  const [divisionId, setDivisionId] = useState(() => searchParams.get("divisionId") ?? "");
+  const [category, setCategory] = useState<ResourceType | "">(
+    () => (searchParams.get("category") as ResourceType | "") || ""
+  );
+  const [sort, setSort] = useState<ResourceSortValue>(
+    () => (searchParams.get("sort") as ResourceSortValue) || "createdAt:desc"
+  );
+  const [page, setPage] = useState<number>(() => {
+    const raw = Number(searchParams.get("page"));
+    return Number.isInteger(raw) && raw >= 1 ? raw : 1;
+  });
+  const [pageSize, setPageSize] = useState<number>(() => {
+    const raw = Number(searchParams.get("pageSize"));
+    return PAGE_SIZE_OPTIONS.includes(raw as (typeof PAGE_SIZE_OPTIONS)[number])
+      ? raw
+      : DEFAULT_PAGE_SIZE;
+  });
 
   const [resources, setResources] = useState<ResourceItem[]>([]);
   const [pagination, setPagination] = useState<ResourcePagination>({
     page: 1,
-    pageSize: PAGE_SIZE,
+    pageSize: DEFAULT_PAGE_SIZE,
     total: 0,
     totalPages: 0,
   });
@@ -96,12 +117,26 @@ export function ResourcesPage() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === debouncedSearch) return;
     const timer = window.setTimeout(() => {
-      setDebouncedSearch(searchInput.trim());
+      setDebouncedSearch(trimmed);
       setPage(1);
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, debouncedSearch]);
+
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (debouncedSearch) next.set("search", debouncedSearch);
+    if (subjectId) next.set("subjectId", subjectId);
+    if (divisionId) next.set("divisionId", divisionId);
+    if (category) next.set("category", category);
+    if (sort !== "createdAt:desc") next.set("sort", sort);
+    if (page > 1) next.set("page", String(page));
+    if (pageSize !== DEFAULT_PAGE_SIZE) next.set("pageSize", String(pageSize));
+    setSearchParams(next, { replace: true });
+  }, [debouncedSearch, subjectId, divisionId, category, sort, page, pageSize, setSearchParams]);
 
   useEffect(() => {
     let active = true;
@@ -123,13 +158,16 @@ export function ResourcesPage() {
     if (!options) return;
     setIsLoading(true);
     setError(null);
+    const [sortBy, sortOrder] = sort.split(":") as ["createdAt" | "title", "asc" | "desc"];
     const res = await fetchResources({
       subjectId: subjectId || undefined,
       divisionId: divisionId || undefined,
       category: category || undefined,
       search: debouncedSearch || undefined,
+      sortBy,
+      sortOrder,
       page,
-      pageSize: PAGE_SIZE,
+      pageSize,
     });
     setIsLoading(false);
     if (res.error || !res.data) {
@@ -138,7 +176,20 @@ export function ResourcesPage() {
     }
     setResources(res.data.resources);
     setPagination(res.data.pagination);
-  }, [options, subjectId, divisionId, category, debouncedSearch, page]);
+  }, [options, subjectId, divisionId, category, debouncedSearch, sort, page, pageSize]);
+
+  const hasFilters = Boolean(
+    searchInput || subjectId || divisionId || category || sort !== "createdAt:desc"
+  );
+  const clearFilters = () => {
+    setSearchInput("");
+    setDebouncedSearch("");
+    setSubjectId("");
+    setDivisionId("");
+    setCategory("");
+    setSort("createdAt:desc");
+    setPage(1);
+  };
 
   useEffect(() => {
     if (options) {
@@ -296,6 +347,38 @@ export function ResourcesPage() {
               </option>
             ))}
           </select>
+
+          <select
+            aria-label="Sort resources"
+            value={sort}
+            onChange={(e) => {
+              setSort(e.target.value as ResourceSortValue);
+              setPage(1);
+            }}
+            className="h-9 rounded-lg border px-3 text-xs outline-none focus:border-[var(--mgr-blue)] sm:text-sm"
+            style={{
+              backgroundColor: "var(--mgr-surface)",
+              borderColor: "var(--mgr-border)",
+              color: "var(--mgr-text-primary)",
+            }}
+          >
+            <option value="createdAt:desc">Newest first</option>
+            <option value="createdAt:asc">Oldest first</option>
+            <option value="title:asc">Title (A–Z)</option>
+            <option value="title:desc">Title (Z–A)</option>
+          </select>
+
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium hover:underline"
+              style={{ color: "var(--mgr-text-secondary)" }}
+            >
+              <X className="h-3 w-3" />
+              Clear
+            </button>
+          )}
         </div>
       </div>
 
@@ -476,18 +559,40 @@ export function ResourcesPage() {
         )}
 
         {/* Pagination Footer */}
-        {pagination.totalPages > 1 && (
+        {pagination.total > 0 && (
           <div
-            className="flex items-center justify-between border-t px-4 py-2.5 text-xs"
+            className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-xs"
             style={{
               borderColor: "var(--mgr-border)",
               color: "var(--mgr-text-secondary)",
             }}
           >
-            <span className="tabular-nums">
-              Page {pagination.page} of {pagination.totalPages} ({pagination.total}{" "}
-              {pagination.total === 1 ? "file" : "files"})
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="tabular-nums">
+                Page {pagination.page} of {Math.max(1, pagination.totalPages)} ({pagination.total}{" "}
+                {pagination.total === 1 ? "file" : "files"})
+              </span>
+              <select
+                aria-label="Resources per page"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="h-7 rounded-md border px-2 text-xs outline-none focus:border-[var(--mgr-blue)]"
+                style={{
+                  backgroundColor: "var(--mgr-surface-subtle)",
+                  borderColor: "var(--mgr-border)",
+                  color: "var(--mgr-text-primary)",
+                }}
+              >
+                {PAGE_SIZE_OPTIONS.map((n) => (
+                  <option key={n} value={n}>
+                    {n} / page
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="flex items-center gap-1">
               <IconButton
                 label="Previous page"

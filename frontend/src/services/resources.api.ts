@@ -164,6 +164,8 @@ export function fetchResources(filters: {
   category?: ResourceType | "";
   visibility?: ResourceVisibility | "";
   search?: string;
+  sortBy?: "createdAt" | "title";
+  sortOrder?: "asc" | "desc";
   page?: number;
   pageSize?: number;
 }) {
@@ -173,6 +175,8 @@ export function fetchResources(filters: {
   if (filters.category) q.set("category", filters.category);
   if (filters.visibility) q.set("visibility", filters.visibility);
   if (filters.search) q.set("search", filters.search);
+  if (filters.sortBy) q.set("sortBy", filters.sortBy);
+  if (filters.sortOrder) q.set("sortOrder", filters.sortOrder);
   if (filters.page) q.set("page", String(filters.page));
   if (filters.pageSize) q.set("pageSize", String(filters.pageSize));
   const query = q.toString();

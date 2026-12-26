@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   ChevronLeft,
@@ -29,7 +30,14 @@ import type {
   StudentStatus,
 } from "../../types/student";
 
-const PAGE_SIZE = 15;
+const PAGE_SIZE_OPTIONS = [10, 15, 25, 50] as const;
+const DEFAULT_PAGE_SIZE = 15;
+type StudentSortValue =
+  | "academicYear:desc"
+  | "fullName:asc"
+  | "fullName:desc"
+  | "rollNumber:asc"
+  | "createdAt:desc";
 const STATUS_OPTIONS: StudentStatus[] = [
   "PENDING",
   "ACTIVE",
@@ -57,22 +65,40 @@ const CONTROL_CLASS =
   "h-9 rounded-lg border px-3 text-xs sm:text-sm outline-none transition-colors focus:border-[var(--mgr-blue)]";
 
 export function StudentsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [options, setOptions] = useState<StudentScopeOptions | null>(null);
   const [students, setStudents] = useState<StudentRecord[]>([]);
+  const [pageSize, setPageSize] = useState<number>(() => {
+    const raw = Number(searchParams.get("pageSize"));
+    return PAGE_SIZE_OPTIONS.includes(raw as (typeof PAGE_SIZE_OPTIONS)[number])
+      ? raw
+      : DEFAULT_PAGE_SIZE;
+  });
   const [pagination, setPagination] = useState<StudentPagination>({
     page: 1,
-    pageSize: PAGE_SIZE,
+    pageSize: DEFAULT_PAGE_SIZE,
     totalCount: 0,
     totalPages: 0,
   });
 
-  const [searchInput, setSearchInput] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [departmentId, setDepartmentId] = useState("");
-  const [divisionId, setDivisionId] = useState("");
-  const [academicYear, setAcademicYear] = useState("");
-  const [status, setStatus] = useState<StudentStatus | "">("");
-  const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState(() => searchParams.get("search") ?? "");
+  const [debouncedSearch, setDebouncedSearch] = useState(
+    () => (searchParams.get("search") ?? "").trim()
+  );
+  const [departmentId, setDepartmentId] = useState(() => searchParams.get("departmentId") ?? "");
+  const [divisionId, setDivisionId] = useState(() => searchParams.get("divisionId") ?? "");
+  const [academicYear, setAcademicYear] = useState(() => searchParams.get("academicYear") ?? "");
+  const [status, setStatus] = useState<StudentStatus | "">(() => {
+    const raw = (searchParams.get("status") ?? "").toUpperCase();
+    return STATUS_OPTIONS.includes(raw as StudentStatus) ? (raw as StudentStatus) : "";
+  });
+  const [sort, setSort] = useState<StudentSortValue>(
+    () => (searchParams.get("sort") as StudentSortValue) || "academicYear:desc"
+  );
+  const [page, setPage] = useState<number>(() => {
+    const raw = Number(searchParams.get("page"));
+    return Number.isInteger(raw) && raw >= 1 ? raw : 1;
+  });
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -85,12 +111,28 @@ export function StudentsPage() {
 
   // Debounce search input by 300ms for smooth backend querying.
   useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === debouncedSearch) return;
     const timer = window.setTimeout(() => {
-      setDebouncedSearch(searchInput.trim());
+      setDebouncedSearch(trimmed);
       setPage(1);
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, debouncedSearch]);
+
+  // Persist filters, sort, and pagination in URL query parameters.
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (debouncedSearch) next.set("search", debouncedSearch);
+    if (departmentId) next.set("departmentId", departmentId);
+    if (divisionId) next.set("divisionId", divisionId);
+    if (academicYear) next.set("academicYear", academicYear);
+    if (status) next.set("status", status);
+    if (sort !== "academicYear:desc") next.set("sort", sort);
+    if (page > 1) next.set("page", String(page));
+    if (pageSize !== DEFAULT_PAGE_SIZE) next.set("pageSize", String(pageSize));
+    setSearchParams(next, { replace: true });
+  }, [debouncedSearch, departmentId, divisionId, academicYear, status, sort, page, pageSize, setSearchParams]);
 
   useEffect(() => {
     let active = true;
@@ -107,6 +149,10 @@ export function StudentsPage() {
   const loadStudents = useCallback(async () => {
     setIsLoading(true);
     setError(null);
+    const [sortBy, sortOrder] = sort.split(":") as [
+      "academicYear" | "fullName" | "rollNumber" | "createdAt",
+      "asc" | "desc",
+    ];
 
     const res = await fetchStudents({
       search: debouncedSearch || undefined,
@@ -114,8 +160,10 @@ export function StudentsPage() {
       divisionId: divisionId || undefined,
       academicYear: academicYear || undefined,
       status: status || undefined,
+      sortBy,
+      sortOrder,
       page,
-      pageSize: PAGE_SIZE,
+      pageSize,
     });
 
     setIsLoading(false);
@@ -127,7 +175,7 @@ export function StudentsPage() {
 
     setStudents(res.data.students);
     setPagination(res.data.pagination);
-  }, [debouncedSearch, departmentId, divisionId, academicYear, status, page]);
+  }, [debouncedSearch, departmentId, divisionId, academicYear, status, sort, page, pageSize]);
 
   useEffect(() => {
     void loadStudents();
@@ -140,7 +188,7 @@ export function StudentsPage() {
   }, [options, departmentId]);
 
   const hasFilters = Boolean(
-    searchInput || departmentId || divisionId || academicYear || status
+    searchInput || departmentId || divisionId || academicYear || status || sort !== "academicYear:desc"
   );
 
   const clearFilters = () => {
@@ -150,6 +198,7 @@ export function StudentsPage() {
     setDivisionId("");
     setAcademicYear("");
     setStatus("");
+    setSort("academicYear:desc");
     setPage(1);
   };
 
@@ -279,8 +328,44 @@ export function StudentsPage() {
           </select>
         </div>
 
-        {hasFilters && (
-          <div className="mt-3 flex justify-end">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Sort students"
+              value={sort}
+              onChange={(e) => {
+                setSort(e.target.value as StudentSortValue);
+                setPage(1);
+              }}
+              className="h-8 rounded-lg border px-2.5 text-xs outline-none focus:border-[var(--mgr-blue)]"
+              style={controlStyle}
+            >
+              <option value="academicYear:desc">Sort: Year &amp; Roll</option>
+              <option value="fullName:asc">Sort: Name (A–Z)</option>
+              <option value="fullName:desc">Sort: Name (Z–A)</option>
+              <option value="rollNumber:asc">Sort: Roll No (Asc)</option>
+              <option value="createdAt:desc">Sort: Recently Added</option>
+            </select>
+
+            <select
+              aria-label="Students per page"
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(1);
+              }}
+              className="h-8 rounded-lg border px-2.5 text-xs outline-none focus:border-[var(--mgr-blue)]"
+              style={controlStyle}
+            >
+              {PAGE_SIZE_OPTIONS.map((n) => (
+                <option key={n} value={n}>
+                  {n} / page
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {hasFilters && (
             <button
               type="button"
               onClick={clearFilters}
@@ -290,8 +375,8 @@ export function StudentsPage() {
               <X className="h-3 w-3" />
               Clear filters
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </Card>
 
       {error && (

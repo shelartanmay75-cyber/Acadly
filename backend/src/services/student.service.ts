@@ -984,7 +984,17 @@ export async function listStudentsInScope(
           },
         },
       },
-      orderBy: [{ currentAcademicYear: "desc" }, { rollNumber: "asc" }],
+      orderBy:
+        filters.sortBy === "fullName"
+          ? [{ user: { fullName: filters.sortOrder ?? "asc" } }, { rollNumber: "asc" }]
+          : filters.sortBy === "rollNumber"
+            ? [{ rollNumber: filters.sortOrder ?? "asc" }]
+            : filters.sortBy === "createdAt"
+              ? [{ createdAt: filters.sortOrder ?? "desc" }]
+              : [
+                  { currentAcademicYear: filters.sortOrder ?? "desc" },
+                  { rollNumber: "asc" },
+                ],
       skip,
       take: filters.pageSize,
     }),

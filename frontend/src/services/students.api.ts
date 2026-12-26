@@ -126,6 +126,8 @@ export function fetchStudents(
   if (query.divisionId) params.set("divisionId", query.divisionId);
   if (query.academicYear) params.set("academicYear", query.academicYear);
   if (query.status) params.set("status", query.status);
+  if (query.sortBy) params.set("sortBy", query.sortBy);
+  if (query.sortOrder) params.set("sortOrder", query.sortOrder);
   if (query.page) params.set("page", String(query.page));
   if (query.pageSize) params.set("pageSize", String(query.pageSize));
 

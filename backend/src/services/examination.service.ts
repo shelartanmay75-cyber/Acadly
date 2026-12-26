@@ -288,6 +288,30 @@ export async function listExaminations(
     status?: ExaminationStatusFilter;
     fromDate?: Date;
     toDate?: Date;
+    search?: string;
+    sortOrder?: "asc" | "desc";
+    page?: number;
+    pageSize?: number;
+  },
+  now: Date = new Date()
+) {
+  const result = await listExaminationsPaginated(auth, filters, now);
+  return result.examinations;
+}
+
+export async function listExaminationsPaginated(
+  auth: AuthenticatedAcadlyUser,
+  filters: {
+    divisionId?: string;
+    subjectId?: string;
+    examType?: ExaminationType;
+    status?: ExaminationStatusFilter;
+    fromDate?: Date;
+    toDate?: Date;
+    search?: string;
+    sortOrder?: "asc" | "desc";
+    page?: number;
+    pageSize?: number;
   },
   now: Date = new Date()
 ) {
@@ -295,6 +319,8 @@ export async function listExaminations(
   const isManager = hasAnyManagerAuthority(auth);
   const todayUtc = getStartOfTodayUtc(now);
   const statusFilter: ExaminationStatusFilter = filters.status ?? "ALL";
+  const page = Math.max(1, filters.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, filters.pageSize ?? 50));
 
   if (filters.divisionId) {
     const division = await prisma.division.findUnique({
@@ -342,6 +368,18 @@ export async function listExaminations(
     ...(filters.examType ? { examType: filters.examType } : {}),
   };
 
+  if (filters.search) {
+    where.AND = [
+      {
+        OR: [
+          { title: { contains: filters.search, mode: "insensitive" } },
+          { subject: { code: { contains: filters.search, mode: "insensitive" } } },
+          { subject: { name: { contains: filters.search, mode: "insensitive" } } },
+        ],
+      },
+    ];
+  }
+
   if (filters.fromDate || filters.toDate) {
     where.examDate = {
       ...(filters.fromDate ? { gte: filters.fromDate } : {}),
@@ -353,7 +391,10 @@ export async function listExaminations(
     // Students cannot inspect cancelled/archived records via manager listing.
     where.isArchived = false;
     if (statusFilter === "CANCELLED") {
-      return [];
+      return {
+        examinations: [],
+        pagination: { page, pageSize, total: 0, totalPages: 0 },
+      };
     }
     if (statusFilter === "UPCOMING") {
       where.examDate = {
@@ -421,11 +462,21 @@ export async function listExaminations(
             }
           }
         }
-        if (clauses.length === 0) return [];
+        if (clauses.length === 0) {
+          return {
+            examinations: [],
+            pagination: { page, pageSize, total: 0, totalPages: 0 },
+          };
+        }
         where = { ...where, OR: clauses };
       }
     } else {
-      if (auth.studentProfiles.length === 0) return [];
+      if (auth.studentProfiles.length === 0) {
+        return {
+          examinations: [],
+          pagination: { page, pageSize, total: 0, totalPages: 0 },
+        };
+      }
       where = {
         ...where,
         OR: auth.studentProfiles.map((sp) => ({
@@ -437,15 +488,33 @@ export async function listExaminations(
   }
 
   const sortOrder: Prisma.SortOrder =
-    statusFilter === "COMPLETED" || statusFilter === "CANCELLED" ? "desc" : "asc";
+    filters.sortOrder ??
+    (statusFilter === "COMPLETED" || statusFilter === "CANCELLED"
+      ? "desc"
+      : "asc");
 
-  const rows = (await prisma.examination.findMany({
-    where,
-    select: EXAM_SELECT,
-    orderBy: [{ examDate: sortOrder }, { startTime: "asc" }],
-  })) as unknown as RawExaminationRow[];
+  const [total, rows] = await Promise.all([
+    prisma.examination.count({ where }),
+    prisma.examination.findMany({
+      where,
+      select: EXAM_SELECT,
+      orderBy: [{ examDate: sortOrder }, { startTime: "asc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+  ]);
 
-  return rows.map((row) => serializeExamination(row, now));
+  return {
+    examinations: (rows as unknown as RawExaminationRow[]).map((row) =>
+      serializeExamination(row, now)
+    ),
+    pagination: {
+      page,
+      pageSize,
+      total,
+      totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+    },
+  };
 }
 
 export async function getExaminationById(

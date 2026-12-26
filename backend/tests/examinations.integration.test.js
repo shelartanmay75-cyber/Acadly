@@ -189,6 +189,8 @@ function makePrisma() {
         }),
     },
     examination: {
+      count: async ({ where }) =>
+        store.examinations.filter((e) => matchesWhere(e, where)).length,
       findUnique: async ({ where }) => {
         const hit = store.examinations.find((e) => e.id === where.id);
         return hit ? hydrateExam(hit) : null;

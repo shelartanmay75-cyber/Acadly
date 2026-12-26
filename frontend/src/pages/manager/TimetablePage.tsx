@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   CalendarDays,
@@ -44,9 +45,16 @@ function fullDay(day: DayOfWeek): string {
 }
 
 export function TimetablePage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [options, setOptions] = useState<TimetableOptions | null>(null);
-  const [selectedDivisionId, setSelectedDivisionId] = useState("");
-  const [selectedDay, setSelectedDay] = useState<DayOfWeek | "ALL">("ALL");
+  const [selectedYear, setSelectedYear] = useState(() => searchParams.get("year") ?? "");
+  const [selectedDivisionId, setSelectedDivisionId] = useState(
+    () => searchParams.get("divisionId") ?? ""
+  );
+  const [selectedDay, setSelectedDay] = useState<DayOfWeek | "ALL">(() => {
+    const raw = (searchParams.get("day") ?? "ALL").toUpperCase();
+    return DISPLAY_DAYS.includes(raw as DayOfWeek) ? (raw as DayOfWeek) : "ALL";
+  });
   const [entries, setEntries] = useState<TimetableEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -55,6 +63,20 @@ export function TimetablePage() {
   const [editTarget, setEditTarget] = useState<TimetableEntry | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TimetableEntry | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  const availableYears = useMemo(() => {
+    const set = new Set<string>();
+    for (const d of options?.divisions ?? []) {
+      set.add(d.academicYear);
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [options]);
+
+  const filteredDivisions = useMemo(() => {
+    const list = options?.divisions ?? [];
+    if (!selectedYear) return list;
+    return list.filter((d) => d.academicYear === selectedYear);
+  }, [options, selectedYear]);
 
   useEffect(() => {
     let active = true;
@@ -66,7 +88,9 @@ export function TimetablePage() {
         return;
       }
       setOptions(res.data);
-      const firstDiv = res.data.divisions[0]?.id ?? "";
+      const urlDiv = searchParams.get("divisionId") ?? "";
+      const validUrlDiv = res.data.divisions.find((d) => d.id === urlDiv);
+      const firstDiv = validUrlDiv?.id ?? res.data.divisions[0]?.id ?? "";
       setSelectedDivisionId(firstDiv);
       if (!firstDiv) {
         setIsLoading(false);
@@ -75,13 +99,24 @@ export function TimetablePage() {
     return () => {
       active = false;
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!options) return;
+    const next = new URLSearchParams();
+    if (selectedYear) next.set("year", selectedYear);
+    if (selectedDivisionId) next.set("divisionId", selectedDivisionId);
+    if (selectedDay !== "ALL") next.set("day", selectedDay);
+    setSearchParams(next, { replace: true });
+  }, [options, selectedYear, selectedDivisionId, selectedDay, setSearchParams]);
 
   const activeDivision = useMemo(
     () =>
-      (options?.divisions ?? []).find((d) => d.id === selectedDivisionId) ??
+      filteredDivisions.find((d) => d.id === selectedDivisionId) ??
+      filteredDivisions[0] ??
       null,
-    [options, selectedDivisionId]
+    [filteredDivisions, selectedDivisionId]
   );
 
   const matchingSubjects = useMemo(() => {
@@ -173,8 +208,36 @@ export function TimetablePage() {
       {/* Division Selector & Weekday Tabs */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-3">
+          {availableYears.length > 1 && (
+            <select
+              value={selectedYear}
+              aria-label="Filter by academic year"
+              onChange={(e) => {
+                const yr = e.target.value;
+                setSelectedYear(yr);
+                const firstMatch = (options?.divisions ?? []).find(
+                  (d) => !yr || d.academicYear === yr
+                );
+                if (firstMatch) setSelectedDivisionId(firstMatch.id);
+              }}
+              className="h-9 rounded-lg border px-3 text-sm outline-none focus:border-[var(--mgr-blue)]"
+              style={{
+                backgroundColor: "var(--mgr-surface)",
+                borderColor: "var(--mgr-border)",
+                color: "var(--mgr-text-primary)",
+              }}
+            >
+              <option value="">All years</option>
+              {availableYears.map((yr) => (
+                <option key={yr} value={yr}>
+                  {yr}
+                </option>
+              ))}
+            </select>
+          )}
+
           <select
-            value={selectedDivisionId}
+            value={activeDivision?.id ?? ""}
             aria-label="Select division"
             onChange={(e) => setSelectedDivisionId(e.target.value)}
             className="h-9 rounded-lg border px-3 text-sm outline-none focus:border-[var(--mgr-blue)]"
@@ -184,10 +247,10 @@ export function TimetablePage() {
               color: "var(--mgr-text-primary)",
             }}
           >
-            {(options?.divisions ?? []).length === 0 ? (
+            {filteredDivisions.length === 0 ? (
               <option value="">No divisions in scope</option>
             ) : (
-              options?.divisions.map((d) => (
+              filteredDivisions.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.department.code} • Division {d.name} ({d.academicYear})
                 </option>

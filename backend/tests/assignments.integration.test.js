@@ -102,6 +102,19 @@ function makePrisma() {
       delete: async ({ where }) => {
         store.assignments = store.assignments.filter((x) => x.id !== where.id);
       },
+      count: async ({ where }) => {
+        return store.assignments.filter((a) => {
+          if (where.status && a.status !== where.status) return false;
+          if ("archivedAt" in where && a.archivedAt !== where.archivedAt) return false;
+          const ads = store.assignmentDivisions.filter((ad) => ad.assignmentId === a.id);
+          if (where.divisions?.some?.OR) {
+            return ads.some((ad) =>
+              where.divisions.some.OR.some((c) => c.institutionId === ad.institutionId && c.divisionId === ad.divisionId)
+            );
+          }
+          return ads.length > 0;
+        }).length;
+      },
       findMany: async ({ where }) => {
         return store.assignments
           .filter((a) => {

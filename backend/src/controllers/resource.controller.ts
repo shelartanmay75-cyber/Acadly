@@ -80,13 +80,53 @@ export async function handleListResources(req: Request, res: Response) {
       ? req.query.search.trim()
       : undefined;
 
-  const pageRaw = Number(req.query.page ?? "1");
-  const pageSizeRaw = Number(req.query.pageSize ?? "15");
-  const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? Math.floor(pageRaw) : 1;
-  const pageSize =
-    Number.isFinite(pageSizeRaw) && pageSizeRaw >= 1
-      ? Math.floor(pageSizeRaw)
+  const pageRaw =
+    typeof req.query.page === "string" && req.query.page.trim()
+      ? Number(req.query.page)
+      : 1;
+  const pageSizeRaw =
+    typeof req.query.pageSize === "string" && req.query.pageSize.trim()
+      ? Number(req.query.pageSize)
       : 15;
+  const sortByRaw =
+    typeof req.query.sortBy === "string" && req.query.sortBy.trim()
+      ? req.query.sortBy.trim()
+      : undefined;
+  const sortOrderRaw =
+    typeof req.query.sortOrder === "string" && req.query.sortOrder.trim()
+      ? req.query.sortOrder.trim().toLowerCase()
+      : undefined;
+
+  if (!Number.isInteger(pageRaw) || pageRaw < 1) {
+    res.status(400).json({
+      success: false,
+      error: { code: "VALIDATION_ERROR", message: "page must be a positive integer." },
+    });
+    return;
+  }
+  if (!Number.isInteger(pageSizeRaw) || pageSizeRaw < 1 || pageSizeRaw > 50) {
+    res.status(400).json({
+      success: false,
+      error: { code: "VALIDATION_ERROR", message: "pageSize must be between 1 and 50." },
+    });
+    return;
+  }
+  if (sortByRaw && sortByRaw !== "createdAt" && sortByRaw !== "title") {
+    res.status(400).json({
+      success: false,
+      error: { code: "VALIDATION_ERROR", message: 'sortBy must be "createdAt" or "title".' },
+    });
+    return;
+  }
+  if (sortOrderRaw && sortOrderRaw !== "asc" && sortOrderRaw !== "desc") {
+    res.status(400).json({
+      success: false,
+      error: { code: "VALIDATION_ERROR", message: 'sortOrder must be "asc" or "desc".' },
+    });
+    return;
+  }
+  const page = pageRaw;
+  const pageSize = pageSizeRaw;
 
   if (subjectId && !isValidUuid(subjectId)) {
     res.status(400).json({
@@ -128,6 +168,8 @@ export async function handleListResources(req: Request, res: Response) {
           ? visibilityRaw
           : undefined,
       search,
+      sortBy: sortByRaw as "createdAt" | "title" | undefined,
+      sortOrder: sortOrderRaw as "asc" | "desc" | undefined,
       page,
       pageSize,
     });

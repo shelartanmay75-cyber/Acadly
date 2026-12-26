@@ -8,7 +8,7 @@ import {
   ExaminationServiceError,
   getExaminationById,
   getExaminationOptions,
-  listExaminations,
+  listExaminationsPaginated,
   restoreExamination,
   updateExamination,
 } from "../services/examination.service";
@@ -82,6 +82,44 @@ export async function handleListExaminations(req: Request, res: Response) {
     typeof req.query.toDate === "string" && req.query.toDate.trim()
       ? req.query.toDate.trim()
       : undefined;
+  const search =
+    typeof req.query.search === "string" && req.query.search.trim()
+      ? req.query.search.trim().slice(0, 120)
+      : undefined;
+  const sortOrderRaw =
+    typeof req.query.sortOrder === "string" && req.query.sortOrder.trim()
+      ? req.query.sortOrder.trim().toLowerCase()
+      : undefined;
+  const pageRaw =
+    typeof req.query.page === "string" && req.query.page.trim()
+      ? Number(req.query.page)
+      : 1;
+  const pageSizeRaw =
+    typeof req.query.pageSize === "string" && req.query.pageSize.trim()
+      ? Number(req.query.pageSize)
+      : 50;
+
+  if (sortOrderRaw && sortOrderRaw !== "asc" && sortOrderRaw !== "desc") {
+    res.status(400).json({
+      success: false,
+      error: { code: "VALIDATION_ERROR", message: 'sortOrder must be "asc" or "desc".' },
+    });
+    return;
+  }
+  if (!Number.isInteger(pageRaw) || pageRaw < 1) {
+    res.status(400).json({
+      success: false,
+      error: { code: "VALIDATION_ERROR", message: "page must be a positive integer." },
+    });
+    return;
+  }
+  if (!Number.isInteger(pageSizeRaw) || pageSizeRaw < 1 || pageSizeRaw > 100) {
+    res.status(400).json({
+      success: false,
+      error: { code: "VALIDATION_ERROR", message: "pageSize must be between 1 and 100." },
+    });
+    return;
+  }
 
   if (divisionId && !isValidUuid(divisionId)) {
     res.status(400).json({
@@ -130,15 +168,19 @@ export async function handleListExaminations(req: Request, res: Response) {
   }
 
   try {
-    const examinations = await listExaminations(req.auth!, {
+    const data = await listExaminationsPaginated(req.auth!, {
       divisionId,
       subjectId,
       examType: examTypeRaw && isValidExamType(examTypeRaw) ? examTypeRaw : undefined,
       status: statusRaw && isValidStatusFilter(statusRaw) ? statusRaw : undefined,
       fromDate: fromDate ?? undefined,
       toDate: toDate ?? undefined,
+      search,
+      sortOrder: sortOrderRaw as "asc" | "desc" | undefined,
+      page: pageRaw,
+      pageSize: pageSizeRaw,
     });
-    res.status(200).json({ success: true, data: { examinations } });
+    res.status(200).json({ success: true, data });
   } catch (error) {
     handleError(res, error);
   }

@@ -6,7 +6,7 @@ import {
   createAssignment,
   deleteAssignmentSafely,
   getAssignmentFormOptions,
-  listAssignments,
+  listAssignmentsPaginated,
   publishAssignment,
   updateAssignment,
   updateAssignmentDeadline,
@@ -68,8 +68,8 @@ export async function handleListAssignments(req: Request, res: Response) {
   }
 
   try {
-    const assignments = await listAssignments(req.auth!, v.filters);
-    res.status(200).json({ success: true, data: { assignments } });
+    const data = await listAssignmentsPaginated(req.auth!, v.filters);
+    res.status(200).json({ success: true, data });
   } catch (error) {
     handleError(res, error);
   }

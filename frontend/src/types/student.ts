@@ -75,6 +75,8 @@ export interface StudentListQuery {
   divisionId?: string;
   academicYear?: string;
   status?: StudentStatus;
+  sortBy?: "academicYear" | "fullName" | "rollNumber" | "createdAt";
+  sortOrder?: "asc" | "desc";
   page?: number;
   pageSize?: number;
 }

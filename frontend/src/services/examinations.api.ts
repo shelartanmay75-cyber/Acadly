@@ -88,6 +88,13 @@ export const fetchExaminationOptions = () =>
     "Unable to load examination configuration."
   );
 
+export interface ExaminationPagination {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
 export function fetchExaminations(filters: {
   divisionId?: string;
   subjectId?: string;
@@ -95,6 +102,10 @@ export function fetchExaminations(filters: {
   status?: ExaminationStatusFilter;
   fromDate?: string;
   toDate?: string;
+  search?: string;
+  sortOrder?: "asc" | "desc";
+  page?: number;
+  pageSize?: number;
 }) {
   const q = new URLSearchParams();
   if (filters.divisionId) q.set("divisionId", filters.divisionId);
@@ -103,6 +114,10 @@ export function fetchExaminations(filters: {
   if (filters.status) q.set("status", filters.status);
   if (filters.fromDate) q.set("fromDate", filters.fromDate);
   if (filters.toDate) q.set("toDate", filters.toDate);
+  if (filters.search) q.set("search", filters.search);
+  if (filters.sortOrder) q.set("sortOrder", filters.sortOrder);
+  if (filters.page) q.set("page", String(filters.page));
+  if (filters.pageSize) q.set("pageSize", String(filters.pageSize));
   const query = q.toString();
 
   return request<ExaminationItem[]>(
@@ -111,6 +126,48 @@ export function fetchExaminations(filters: {
     (p) =>
       p && typeof p === "object" && "data" in p && p.data && typeof p.data === "object" && "examinations" in p.data
         ? (p.data.examinations as ExaminationItem[])
+        : null,
+    "Unable to load examinations."
+  );
+}
+
+export function fetchExaminationsPaginated(filters: {
+  divisionId?: string;
+  subjectId?: string;
+  examType?: ExaminationType | "";
+  status?: ExaminationStatusFilter;
+  fromDate?: string;
+  toDate?: string;
+  search?: string;
+  sortOrder?: "asc" | "desc";
+  page?: number;
+  pageSize?: number;
+}) {
+  const q = new URLSearchParams();
+  if (filters.divisionId) q.set("divisionId", filters.divisionId);
+  if (filters.subjectId) q.set("subjectId", filters.subjectId);
+  if (filters.examType) q.set("examType", filters.examType);
+  if (filters.status) q.set("status", filters.status);
+  if (filters.fromDate) q.set("fromDate", filters.fromDate);
+  if (filters.toDate) q.set("toDate", filters.toDate);
+  if (filters.search) q.set("search", filters.search);
+  if (filters.sortOrder) q.set("sortOrder", filters.sortOrder);
+  if (filters.page) q.set("page", String(filters.page));
+  if (filters.pageSize) q.set("pageSize", String(filters.pageSize));
+  const query = q.toString();
+
+  return request<{
+    examinations: ExaminationItem[];
+    pagination: ExaminationPagination;
+  }>(
+    `/examinations${query ? `?${query}` : ""}`,
+    { method: "GET" },
+    (p) =>
+      p && typeof p === "object" && "data" in p && p.data && typeof p.data === "object" && "examinations" in p.data
+        ? (p.data as {
+            examinations: ExaminationItem[];
+            pagination: ExaminationPagination;
+          })
         : null,
     "Unable to load examinations."
   );

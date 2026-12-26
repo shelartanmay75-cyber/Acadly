@@ -28,10 +28,20 @@ export interface CreateAssignmentInput {
   resourceIds: string[];
 }
 
+export type AssignmentDeadlineStatus = "OVERDUE" | "DUE_SOON" | "UPCOMING";
+export type AssignmentSortBy = "dueDate" | "createdAt" | "title";
+export type AssignmentSortOrder = "asc" | "desc";
+
 export interface AssignmentListFilters {
   status?: AssignmentStatus;
   subjectId?: string;
   divisionId?: string;
+  search?: string;
+  deadlineStatus?: AssignmentDeadlineStatus;
+  sortBy?: AssignmentSortBy;
+  sortOrder?: AssignmentSortOrder;
+  page: number;
+  pageSize: number;
 }
 
 export interface UpdateAssignmentInput {
@@ -189,6 +199,31 @@ export function validateAssignmentListFilters(
     typeof query.divisionId === "string" && query.divisionId.trim()
       ? query.divisionId.trim()
       : undefined;
+  const search =
+    typeof query.search === "string" && query.search.trim()
+      ? query.search.trim().slice(0, 120)
+      : undefined;
+  const deadlineRaw =
+    typeof query.deadlineStatus === "string" && query.deadlineStatus.trim()
+      ? query.deadlineStatus.trim().toUpperCase()
+      : undefined;
+  const sortByRaw =
+    typeof query.sortBy === "string" && query.sortBy.trim()
+      ? query.sortBy.trim()
+      : undefined;
+  const sortOrderRaw =
+    typeof query.sortOrder === "string" && query.sortOrder.trim()
+      ? query.sortOrder.trim().toLowerCase()
+      : undefined;
+
+  const pageRaw =
+    typeof query.page === "string" && query.page.trim()
+      ? Number(query.page)
+      : 1;
+  const pageSizeRaw =
+    typeof query.pageSize === "string" && query.pageSize.trim()
+      ? Number(query.pageSize)
+      : 20;
 
   if (statusRaw && !VALID_ASSIGNMENT_STATUSES.has(statusRaw as AssignmentStatus)) {
     errors.push(`Invalid status filter "${statusRaw}".`);
@@ -198,6 +233,23 @@ export function validateAssignmentListFilters(
   }
   if (divisionId && !isValidUuid(divisionId)) {
     errors.push("divisionId filter must be a valid UUID.");
+  }
+  const validDeadline = new Set(["OVERDUE", "DUE_SOON", "UPCOMING"]);
+  if (deadlineRaw && !validDeadline.has(deadlineRaw)) {
+    errors.push(`Invalid deadlineStatus filter "${deadlineRaw}".`);
+  }
+  const validSortBy = new Set(["dueDate", "createdAt", "title"]);
+  if (sortByRaw && !validSortBy.has(sortByRaw)) {
+    errors.push(`Invalid sortBy "${sortByRaw}".`);
+  }
+  if (sortOrderRaw && sortOrderRaw !== "asc" && sortOrderRaw !== "desc") {
+    errors.push('sortOrder must be either "asc" or "desc".');
+  }
+  if (!Number.isInteger(pageRaw) || pageRaw < 1) {
+    errors.push("page must be a positive integer.");
+  }
+  if (!Number.isInteger(pageSizeRaw) || pageSizeRaw < 1 || pageSizeRaw > 100) {
+    errors.push("pageSize must be an integer between 1 and 100.");
   }
 
   if (errors.length > 0) {
@@ -210,6 +262,12 @@ export function validateAssignmentListFilters(
       status: statusRaw as AssignmentStatus | undefined,
       subjectId,
       divisionId,
+      search,
+      deadlineStatus: deadlineRaw as AssignmentDeadlineStatus | undefined,
+      sortBy: sortByRaw as AssignmentSortBy | undefined,
+      sortOrder: sortOrderRaw as AssignmentSortOrder | undefined,
+      page: pageRaw,
+      pageSize: pageSizeRaw,
     },
   };
 }

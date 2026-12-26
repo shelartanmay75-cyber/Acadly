@@ -450,8 +450,33 @@ export async function listAssignments(
   auth: AuthenticatedAcadlyUser,
   filters: AssignmentListFilters
 ) {
+  const result = await listAssignmentsPaginated(auth, filters);
+  return result.assignments;
+}
+
+export async function listAssignmentsPaginated(
+  auth: AuthenticatedAcadlyUser,
+  filters: AssignmentListFilters
+) {
   const prisma = getPrismaClient();
   const isManagerView = hasAnyManagerAuthority(auth);
+  const now = new Date();
+  const dueSoonCutoff = new Date(now.getTime() + 72 * 60 * 60 * 1000);
+  const page = Math.max(1, filters.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, filters.pageSize ?? 20));
+
+  const deadlineWhere: Prisma.AssignmentWhereInput =
+    filters.deadlineStatus === "OVERDUE"
+      ? { dueDate: { lt: now } }
+      : filters.deadlineStatus === "DUE_SOON"
+        ? { dueDate: { gte: now, lte: dueSoonCutoff } }
+        : filters.deadlineStatus === "UPCOMING"
+          ? { dueDate: { gte: now } }
+          : {};
+
+  const searchWhere: Prisma.AssignmentWhereInput = filters.search
+    ? { title: { contains: filters.search, mode: "insensitive" } }
+    : {};
 
   if (!isManagerView) {
     // Student visibility guard: drafts/archived assignments are never exposed.
@@ -464,7 +489,10 @@ export async function listAssignments(
     }
 
     if (auth.studentProfiles.length === 0) {
-      return [];
+      return {
+        assignments: [],
+        pagination: { page, pageSize, total: 0, totalPages: 0 },
+      };
     }
 
     const studentDivClauses: Prisma.AssignmentDivisionWhereInput[] =
@@ -473,15 +501,99 @@ export async function listAssignments(
         divisionId: sp.divisionId,
       }));
 
-    const rows = await prisma.assignment.findMany({
-      where: {
-        status: "PUBLISHED",
-        archivedAt: null,
-        divisions: { some: { OR: studentDivClauses } },
-        ...(filters.subjectId ? { subjectId: filters.subjectId } : {}),
+    const studentWhere: Prisma.AssignmentWhereInput = {
+      status: "PUBLISHED",
+      archivedAt: null,
+      divisions: { some: { OR: studentDivClauses } },
+      ...(filters.subjectId ? { subjectId: filters.subjectId } : {}),
+      ...deadlineWhere,
+      ...searchWhere,
+    };
+
+    const [total, rows] = await Promise.all([
+      prisma.assignment.count({ where: studentWhere }),
+      prisma.assignment.findMany({
+        where: studentWhere,
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          instructions: true,
+          taskType: true,
+          dueDate: true,
+          status: true,
+          publishedAt: true,
+          createdAt: true,
+          subject: { select: { id: true, code: true, name: true } },
+          divisions: {
+            where: { OR: studentDivClauses },
+            select: { division: { select: { id: true, name: true } } },
+          },
+          _count: { select: { attachments: true } },
+        },
+        orderBy:
+          filters.sortBy === "dueDate"
+            ? [{ dueDate: filters.sortOrder ?? "asc" }, { createdAt: "desc" }]
+            : filters.sortBy === "title"
+              ? [{ title: filters.sortOrder ?? "asc" }]
+              : [{ dueDate: "asc" }, { createdAt: "desc" }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+    ]);
+
+    return {
+      assignments: rows.map((row) => ({
+        ...row,
+        divisions: row.divisions.map((d) => d.division),
+        attachmentCount: row._count.attachments,
+      })),
+      pagination: {
+        page,
+        pageSize,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
       },
+    };
+  }
+
+  const scopeDivWhere = buildManagerAssignmentDivWhere(auth);
+  if (!scopeDivWhere) {
+    return {
+      assignments: [],
+      pagination: { page, pageSize, total: 0, totalPages: 0 },
+    };
+  }
+
+  const where: Prisma.AssignmentWhereInput = {
+    divisions: {
+      some: {
+        AND: [
+          scopeDivWhere,
+          ...(filters.divisionId ? [{ divisionId: filters.divisionId }] : []),
+        ],
+      },
+    },
+    ...(filters.status ? { status: filters.status } : {}),
+    ...(filters.subjectId ? { subjectId: filters.subjectId } : {}),
+    ...deadlineWhere,
+    ...searchWhere,
+  };
+
+  const orderBy: Prisma.AssignmentOrderByWithRelationInput[] =
+    filters.sortBy === "dueDate"
+      ? [{ dueDate: filters.sortOrder ?? "asc" }, { createdAt: "desc" }]
+      : filters.sortBy === "title"
+        ? [{ title: filters.sortOrder ?? "asc" }]
+        : [{ createdAt: filters.sortOrder ?? "desc" }, { dueDate: "asc" }];
+
+  const [total, rows] = await Promise.all([
+    prisma.assignment.count({ where }),
+    prisma.assignment.findMany({
+      where,
       select: {
         id: true,
+        institutionId: true,
         title: true,
         description: true,
         instructions: true,
@@ -490,91 +602,58 @@ export async function listAssignments(
         status: true,
         publishedAt: true,
         createdAt: true,
-        subject: { select: { id: true, code: true, name: true } },
+        subject: { select: { id: true, code: true, name: true, departmentId: true } },
         divisions: {
-          where: { OR: studentDivClauses },
-          select: { division: { select: { id: true, name: true } } },
-        },
-        _count: { select: { attachments: true } },
-      },
-      orderBy: [{ dueDate: "asc" }, { createdAt: "desc" }],
-    });
-
-    return rows.map((row) => ({
-      ...row,
-      divisions: row.divisions.map((d) => d.division),
-      attachmentCount: row._count.attachments,
-    }));
-  }
-
-  const scopeDivWhere = buildManagerAssignmentDivWhere(auth);
-  if (!scopeDivWhere) return [];
-
-  const rows = await prisma.assignment.findMany({
-    where: {
-      divisions: {
-        some: {
-          AND: [
-            scopeDivWhere,
-            ...(filters.divisionId ? [{ divisionId: filters.divisionId }] : []),
-          ],
-        },
-      },
-      ...(filters.status ? { status: filters.status } : {}),
-      ...(filters.subjectId ? { subjectId: filters.subjectId } : {}),
-    },
-    select: {
-      id: true,
-      institutionId: true,
-      title: true,
-      description: true,
-      instructions: true,
-      taskType: true,
-      dueDate: true,
-      status: true,
-      publishedAt: true,
-      createdAt: true,
-      subject: { select: { id: true, code: true, name: true, departmentId: true } },
-      divisions: {
-        select: {
-          division: {
-            select: { id: true, name: true, institutionId: true, departmentId: true },
+          select: {
+            division: {
+              select: { id: true, name: true, institutionId: true, departmentId: true },
+            },
           },
         },
+        _count: { select: { attachments: true, completions: true } },
       },
-      _count: { select: { attachments: true, completions: true } },
-    },
-    orderBy: [{ createdAt: "desc" }, { dueDate: "asc" }],
-  });
+      orderBy,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+  ]);
 
-  return rows.map((row) => ({
-    id: row.id,
-    title: row.title,
-    description: row.description,
-    instructions: row.instructions,
-    taskType: row.taskType,
-    dueDate: row.dueDate,
-    status: row.status,
-    publishedAt: row.publishedAt,
-    createdAt: row.createdAt,
-    subject: {
-      id: row.subject.id,
-      code: row.subject.code,
-      name: row.subject.name,
-    },
-    divisions: row.divisions
-      .filter((d) =>
-        canManageDivision(
-          auth,
-          d.division.institutionId,
-          d.division.departmentId,
-          d.division.id
+  return {
+    assignments: rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      instructions: row.instructions,
+      taskType: row.taskType,
+      dueDate: row.dueDate,
+      status: row.status,
+      publishedAt: row.publishedAt,
+      createdAt: row.createdAt,
+      subject: {
+        id: row.subject.id,
+        code: row.subject.code,
+        name: row.subject.name,
+      },
+      divisions: row.divisions
+        .filter((d) =>
+          canManageDivision(
+            auth,
+            d.division.institutionId,
+            d.division.departmentId,
+            d.division.id
+          )
         )
-      )
-      .map((d) => ({ id: d.division.id, name: d.division.name })),
-    attachmentCount: row._count.attachments,
-    completionCount: row._count.completions,
-  }));
+        .map((d) => ({ id: d.division.id, name: d.division.name })),
+      attachmentCount: row._count.attachments,
+      completionCount: row._count.completions,
+    })),
+    pagination: {
+      page,
+      pageSize,
+      total,
+      totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+    },
+  };
 }
 
 /**

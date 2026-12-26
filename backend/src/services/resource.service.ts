@@ -376,6 +376,8 @@ export async function listResources(
     resourceType?: ResourceType;
     visibility?: ResourceVisibility;
     search?: string;
+    sortBy?: "createdAt" | "title";
+    sortOrder?: "asc" | "desc";
     page?: number;
     pageSize?: number;
   }
@@ -434,12 +436,17 @@ export async function listResources(
   const where: Prisma.ResourceWhereInput = { AND: andClauses };
   const prisma = getPrismaClient();
 
+  const orderBy: Prisma.ResourceOrderByWithRelationInput[] =
+    filters.sortBy === "title"
+      ? [{ title: filters.sortOrder ?? "asc" }, { createdAt: "desc" }]
+      : [{ createdAt: filters.sortOrder ?? "desc" }];
+
   const [total, rows] = await Promise.all([
     prisma.resource.count({ where }),
     prisma.resource.findMany({
       where,
       select: RESOURCE_SELECT,
-      orderBy: [{ createdAt: "desc" }],
+      orderBy,
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),

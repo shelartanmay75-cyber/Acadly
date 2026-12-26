@@ -36,6 +36,13 @@ export interface UpdateStudentInput {
   status?: StudentStatus;
 }
 
+export type StudentSortBy =
+  | "academicYear"
+  | "fullName"
+  | "rollNumber"
+  | "createdAt";
+export type SortOrder = "asc" | "desc";
+
 export interface StudentListFilters {
   institutionId?: string;
   departmentId?: string;
@@ -43,6 +50,8 @@ export interface StudentListFilters {
   academicYear?: string;
   status?: StudentStatus;
   search?: string;
+  sortBy?: StudentSortBy;
+  sortOrder?: SortOrder;
   page: number;
   pageSize: number;
 }

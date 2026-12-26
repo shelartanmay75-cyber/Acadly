@@ -94,14 +94,89 @@ export function fetchAssignmentOptions() {
   );
 }
 
-export function fetchAssignments(status?: AssignmentStatus | "") {
-  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+export interface AssignmentListPagination {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
+export function fetchAssignments(
+  filters?:
+    | AssignmentStatus
+    | ""
+    | {
+        status?: AssignmentStatus | "";
+        subjectId?: string;
+        divisionId?: string;
+        search?: string;
+        deadlineStatus?: "OVERDUE" | "DUE_SOON" | "UPCOMING" | "";
+        sortBy?: "dueDate" | "createdAt" | "title";
+        sortOrder?: "asc" | "desc";
+        page?: number;
+        pageSize?: number;
+      }
+) {
+  const q = new URLSearchParams();
+  if (typeof filters === "string") {
+    if (filters) q.set("status", filters);
+  } else if (filters) {
+    if (filters.status) q.set("status", filters.status);
+    if (filters.subjectId) q.set("subjectId", filters.subjectId);
+    if (filters.divisionId) q.set("divisionId", filters.divisionId);
+    if (filters.search) q.set("search", filters.search);
+    if (filters.deadlineStatus) q.set("deadlineStatus", filters.deadlineStatus);
+    if (filters.sortBy) q.set("sortBy", filters.sortBy);
+    if (filters.sortOrder) q.set("sortOrder", filters.sortOrder);
+    if (filters.page) q.set("page", String(filters.page));
+    if (filters.pageSize) q.set("pageSize", String(filters.pageSize));
+  }
+  const qs = q.toString();
   return request<AssignmentRecord[]>(
-    `/assignments${qs}`,
+    `/assignments${qs ? `?${qs}` : ""}`,
     { method: "GET" },
     (p) =>
       p && typeof p === "object" && "data" in p && p.data && typeof p.data === "object" && "assignments" in p.data
         ? (p.data.assignments as AssignmentRecord[])
+        : null,
+    "Unable to load assignments."
+  );
+}
+
+export function fetchAssignmentsPaginated(filters: {
+  status?: AssignmentStatus | "";
+  subjectId?: string;
+  divisionId?: string;
+  search?: string;
+  deadlineStatus?: "OVERDUE" | "DUE_SOON" | "UPCOMING" | "";
+  sortBy?: "dueDate" | "createdAt" | "title";
+  sortOrder?: "asc" | "desc";
+  page?: number;
+  pageSize?: number;
+}) {
+  const q = new URLSearchParams();
+  if (filters.status) q.set("status", filters.status);
+  if (filters.subjectId) q.set("subjectId", filters.subjectId);
+  if (filters.divisionId) q.set("divisionId", filters.divisionId);
+  if (filters.search) q.set("search", filters.search);
+  if (filters.deadlineStatus) q.set("deadlineStatus", filters.deadlineStatus);
+  if (filters.sortBy) q.set("sortBy", filters.sortBy);
+  if (filters.sortOrder) q.set("sortOrder", filters.sortOrder);
+  if (filters.page) q.set("page", String(filters.page));
+  if (filters.pageSize) q.set("pageSize", String(filters.pageSize));
+  const qs = q.toString();
+  return request<{
+    assignments: AssignmentRecord[];
+    pagination: AssignmentListPagination;
+  }>(
+    `/assignments${qs ? `?${qs}` : ""}`,
+    { method: "GET" },
+    (p) =>
+      p && typeof p === "object" && "data" in p && p.data && typeof p.data === "object" && "assignments" in p.data
+        ? (p.data as {
+            assignments: AssignmentRecord[];
+            pagination: AssignmentListPagination;
+          })
         : null,
     "Unable to load assignments."
   );

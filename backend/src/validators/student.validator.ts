@@ -215,6 +215,27 @@ export function validateStudentListFilters(query: Record<string, unknown>): {
     typeof query.pageSize === "string" && query.pageSize.trim()
       ? Number(query.pageSize)
       : 15;
+  const sortByRaw =
+    typeof query.sortBy === "string" && query.sortBy.trim()
+      ? query.sortBy.trim()
+      : undefined;
+  const sortOrderRaw =
+    typeof query.sortOrder === "string" && query.sortOrder.trim()
+      ? query.sortOrder.trim().toLowerCase()
+      : undefined;
+
+  const validSortFields = new Set([
+    "academicYear",
+    "fullName",
+    "rollNumber",
+    "createdAt",
+  ]);
+  if (sortByRaw && !validSortFields.has(sortByRaw)) {
+    errors.push(`Invalid sortBy "${sortByRaw}".`);
+  }
+  if (sortOrderRaw && sortOrderRaw !== "asc" && sortOrderRaw !== "desc") {
+    errors.push('sortOrder must be either "asc" or "desc".');
+  }
 
   if (!Number.isInteger(pageRaw) || pageRaw < 1) {
     errors.push("page must be a positive integer.");
@@ -252,6 +273,8 @@ export function validateStudentListFilters(query: Record<string, unknown>): {
       academicYear,
       status: statusRaw as StudentStatus | undefined,
       search,
+      sortBy: sortByRaw as StudentListFilters["sortBy"],
+      sortOrder: sortOrderRaw as StudentListFilters["sortOrder"],
       page: pageRaw,
       pageSize: pageSizeRaw,
     },
