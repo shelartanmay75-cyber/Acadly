@@ -1,0 +1,777 @@
+// Acadly – Prisma Database Schema
+// Target ORM: Prisma 6.x (PostgreSQL)
+//
+// Core Design Principles:
+// - Centralised academic records (no per-student assignment copies).
+// - Separate User (auth identity) and Student/Manager (academic profiles).
+// - Institution-specific role assignments and explicit manager access scopes.
+// - Composite foreign keys enforce multi-institution & hierarchy isolation.
+// - onDelete: Restrict protects important academic records from accidental cascades.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum AuthProvider {
+  GOOGLE
+  EMAIL
+  OTHER
+}
+
+enum AccountStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum InstitutionStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  MANAGER
+  STUDENT
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+enum StudentStatus {
+  PENDING
+  ACTIVE
+  INACTIVE
+  GRADUATED
+  TRANSFERRED
+  SUSPENDED
+}
+
+enum ManagerStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum ManagerScopeType {
+  INSTITUTION
+  DEPARTMENT
+  DIVISION
+}
+
+enum AssignmentType {
+  ASSIGNMENT
+  LAB
+  HOMEWORK
+  PROJECT
+  QUIZ
+  CA_TASK
+  OTHER
+}
+
+enum AssignmentStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+  ARCHIVED
+}
+
+enum CompletionStatus {
+  PENDING
+  COMPLETED
+}
+
+enum ResourceType {
+  PDF
+  DOCUMENT
+  SLIDES
+  SPREADSHEET
+  IMAGE
+  VIDEO
+  LINK
+  OTHER
+}
+
+enum ResourceVisibility {
+  PRIVATE
+  DIVISION
+  DEPARTMENT
+  INSTITUTION
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+enum ExaminationType {
+  CA
+  UNIT_TEST
+  MIDTERM
+  PRACTICAL
+  VIVA
+  FINAL
+  SUPPLEMENTARY
+  OTHER
+}
+
+enum AnnouncementScope {
+  INSTITUTION
+  DEPARTMENT
+  DIVISION
+}
+
+enum AnnouncementStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum NotificationType {
+  ASSIGNMENT_PUBLISHED
+  ASSIGNMENT_UPDATED
+  ASSIGNMENT_DEADLINE_CHANGED
+  EXAMINATION_SCHEDULED
+  EXAMINATION_UPDATED
+  TIMETABLE_UPDATED
+  RESOURCE_UPLOADED
+  ANNOUNCEMENT_PUBLISHED
+  SYSTEM
+}
+
+enum ActivityAction {
+  CREATE
+  UPDATE
+  DELETE
+  ARCHIVE
+  PUBLISH
+  UNPUBLISH
+  IMPORT
+  ASSIGN_ROLE
+  REVOKE_ROLE
+  STATUS_CHANGE
+  COMPLETE
+  REOPEN
+  LOGIN
+  OTHER
+}
+
+enum AcademicEntityType {
+  USER
+  INSTITUTION
+  DEPARTMENT
+  DIVISION
+  SUBJECT
+  STUDENT
+  MANAGER
+  ASSIGNMENT
+  ASSIGNMENT_COMPLETION
+  RESOURCE
+  TIMETABLE
+  EXAMINATION
+  ANNOUNCEMENT
+  NOTIFICATION
+  ROLE_ASSIGNMENT
+  MANAGER_SCOPE
+  OTHER
+}
+
+// ============================================================================
+// IDENTITY, INSTITUTIONS & ACCESS CONTROL
+// ============================================================================
+
+/// Platform user account representing authentication identity.
+/// Academic profiles (Student / Manager) are deliberately stored separately.
+model User {
+  id              String        @id @default(uuid()) @db.Uuid
+  fullName        String        @map("full_name")
+  email           String        @unique
+  avatarUrl       String?       @map("avatar_url")
+  phone           String?
+  bio             String?
+  accountStatus   AccountStatus @default(PENDING) @map("account_status")
+  /// Platform-level admin flag. Must only be granted server-side or via seed/DB administration.
+  isPlatformAdmin Boolean       @default(false) @map("is_platform_admin")
+  authProvider    AuthProvider  @default(GOOGLE) @map("auth_provider")
+  /// External auth provider subject/UID (e.g. Supabase Auth user UUID).
+  /// Nullable to allow pre-registered records prior to first OAuth sign-in.
+  authProviderId  String?       @unique @map("auth_provider_id")
+  lastLoginAt     DateTime?     @map("last_login_at")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  memberships     UserInstitutionRole[] @relation("UserMemberships")
+  rolesAssignedBy UserInstitutionRole[] @relation("RoleAssignedBy")
+  studentProfiles Student[]
+  managerProfiles Manager[]
+  notifications   Notification[]
+  activityLogs    ActivityLog[]
+
+  @@index([accountStatus])
+  @@index([authProvider])
+  @@map("users")
+}
+
+/// Top-level tenant representing a college or educational institution.
+model Institution {
+  id           String            @id @default(uuid()) @db.Uuid
+  name         String
+  code         String            @unique
+  emailDomain  String?           @map("email_domain")
+  website      String?
+  contactEmail String?           @map("contact_email")
+  contactPhone String?           @map("contact_phone")
+  address      String?
+  city         String?
+  state        String?
+  country      String?
+  timezone     String            @default("Asia/Kolkata")
+  logoUrl      String?           @map("logo_url")
+  status       InstitutionStatus @default(ACTIVE)
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+
+  memberships           UserInstitutionRole[]
+  departments           Department[]
+  divisions             Division[]
+  subjects              Subject[]
+  students              Student[]
+  managers              Manager[]
+  managerScopes         ManagerScope[]
+  assignments           Assignment[]
+  assignmentDivisions   AssignmentDivision[]
+  assignmentAttachments AssignmentAttachment[]
+  assignmentCompletions AssignmentCompletion[]
+  resources             Resource[]
+  resourceDivisions     ResourceDivision[]
+  timetables            Timetable[]
+  examinations          Examination[]
+  announcements         Announcement[]
+  notifications         Notification[]
+  activityLogs          ActivityLog[]
+
+  @@index([status])
+  @@index([name])
+  @@map("institutions")
+}
+
+/// Institution-specific role assignment for a user.
+/// Prevents trusting role claims from client requests and allows multi-institution roles.
+model UserInstitutionRole {
+  id            String           @id @default(uuid()) @db.Uuid
+  userId        String           @map("user_id") @db.Uuid
+  institutionId String           @map("institution_id") @db.Uuid
+  role          UserRole
+  status        MembershipStatus @default(ACTIVE)
+  assignedById  String?          @map("assigned_by_id") @db.Uuid
+  assignedAt    DateTime         @default(now()) @map("assigned_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  user        User        @relation("UserMemberships", fields: [userId], references: [id], onDelete: Restrict)
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  assignedBy  User?       @relation("RoleAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@unique([userId, institutionId, role])
+  @@index([institutionId, role, status])
+  @@index([userId, status])
+  @@map("user_institution_roles")
+}
+
+// ============================================================================
+// ACADEMIC STRUCTURE
+// ============================================================================
+
+/// Academic department belonging to a single institution.
+model Department {
+  id            String   @id @default(uuid()) @db.Uuid
+  institutionId String   @map("institution_id") @db.Uuid
+  name          String
+  code          String
+  description   String?
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  institution   Institution    @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  divisions     Division[]
+  subjects      Subject[]
+  students      Student[]
+  managerScopes ManagerScope[]
+  announcements Announcement[]
+
+  @@unique([institutionId, code])
+  @@unique([institutionId, name])
+  @@unique([id, institutionId])
+  @@index([institutionId, isActive])
+  @@map("departments")
+}
+
+/// Student division/batch within a department and academic year.
+model Division {
+  id            String   @id @default(uuid()) @db.Uuid
+  institutionId String   @map("institution_id") @db.Uuid
+  departmentId  String   @map("department_id") @db.Uuid
+  name          String
+  academicYear  String   @map("academic_year")
+  yearOfStudy   Int?     @map("year_of_study")
+  semester      Int?
+  batchLabel    String?  @map("batch_label")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  institution         Institution          @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  department          Department           @relation(fields: [departmentId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  students            Student[]
+  managerScopes       ManagerScope[]
+  assignmentDivisions AssignmentDivision[]
+  resourceDivisions   ResourceDivision[]
+  timetables          Timetable[]
+  examinations        Examination[]
+  announcements       Announcement[]
+
+  @@unique([departmentId, name, academicYear])
+  @@unique([id, institutionId])
+  @@unique([id, departmentId, institutionId])
+  @@index([institutionId, academicYear, isActive])
+  @@index([departmentId, isActive])
+  @@map("divisions")
+}
+
+/// Academic subject/course scoped to a department and academic year.
+model Subject {
+  id            String   @id @default(uuid()) @db.Uuid
+  institutionId String   @map("institution_id") @db.Uuid
+  departmentId  String   @map("department_id") @db.Uuid
+  name          String
+  code          String
+  academicYear  String   @map("academic_year")
+  yearOfStudy   Int?     @map("year_of_study")
+  semester      Int?
+  credits       Decimal? @db.Decimal(3, 1)
+  description   String?
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  institution  Institution   @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  department   Department    @relation(fields: [departmentId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  assignments  Assignment[]
+  resources    Resource[]
+  timetables   Timetable[]
+  examinations Examination[]
+
+  @@unique([institutionId, departmentId, code, academicYear])
+  @@unique([id, institutionId])
+  @@index([institutionId, departmentId, academicYear])
+  @@index([departmentId, isActive])
+  @@map("subjects")
+}
+
+// ============================================================================
+// ACADEMIC PROFILES & SCOPES
+// ============================================================================
+
+/// Academic student profile linked to a User and scoped strictly to one division.
+model Student {
+  id                  String        @id @default(uuid()) @db.Uuid
+  userId              String        @map("user_id") @db.Uuid
+  institutionId       String        @map("institution_id") @db.Uuid
+  departmentId        String        @map("department_id") @db.Uuid
+  divisionId          String        @map("division_id") @db.Uuid
+  rollNumber          String        @map("roll_number")
+  enrollmentNumber    String?       @map("enrollment_number")
+  admissionYear       Int?          @map("admission_year")
+  currentAcademicYear String?       @map("current_academic_year")
+  status              StudentStatus @default(PENDING)
+  enrolledAt          DateTime?     @map("enrolled_at")
+  deactivatedAt       DateTime?     @map("deactivated_at")
+  createdAt           DateTime      @default(now()) @map("created_at")
+  updatedAt           DateTime      @updatedAt @map("updated_at")
+
+  user                  User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  institution           Institution            @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  department            Department             @relation(fields: [departmentId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  division              Division               @relation(fields: [divisionId, departmentId, institutionId], references: [id, departmentId, institutionId], onDelete: Restrict)
+  assignmentCompletions AssignmentCompletion[]
+
+  @@unique([userId, institutionId])
+  @@unique([divisionId, rollNumber])
+  @@unique([institutionId, enrollmentNumber])
+  @@unique([id, institutionId])
+  @@index([institutionId, status])
+  @@index([departmentId, status])
+  @@index([divisionId, status])
+  @@index([userId])
+  @@map("students")
+}
+
+/// Academic manager/coordinator profile linked to a User within an institution.
+/// Fine-grained access is defined via ManagerScope rows.
+model Manager {
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String        @map("user_id") @db.Uuid
+  institutionId String        @map("institution_id") @db.Uuid
+  employeeCode  String?       @map("employee_code")
+  designation   String?
+  status        ManagerStatus @default(ACTIVE)
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  user                 User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  institution          Institution    @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  scopes               ManagerScope[]
+  createdAssignments   Assignment[]
+  uploadedResources    Resource[]
+  createdAnnouncements Announcement[]
+  createdTimetables    Timetable[]
+  createdExaminations  Examination[]
+
+  @@unique([userId, institutionId])
+  @@unique([institutionId, employeeCode])
+  @@unique([id, institutionId])
+  @@index([institutionId, status])
+  @@index([userId])
+  @@map("managers")
+}
+
+/// Explicit scope grant defining which institution, department(s), or division(s)
+/// a manager is authorised to coordinate.
+/// Enforce scopeType-to-nullable-FK consistency via DB CHECK constraint in SQL migrations.
+model ManagerScope {
+  id            String           @id @default(uuid()) @db.Uuid
+  managerId     String           @map("manager_id") @db.Uuid
+  institutionId String           @map("institution_id") @db.Uuid
+  scopeType     ManagerScopeType @map("scope_type")
+  departmentId  String?          @map("department_id") @db.Uuid
+  divisionId    String?          @map("division_id") @db.Uuid
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  manager     Manager     @relation(fields: [managerId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  department  Department? @relation(fields: [departmentId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  division    Division?   @relation(fields: [divisionId, institutionId], references: [id, institutionId], onDelete: Restrict)
+
+  @@unique([managerId, scopeType, departmentId, divisionId])
+  @@index([managerId])
+  @@index([institutionId, scopeType])
+  @@index([departmentId])
+  @@index([divisionId])
+  @@map("manager_scopes")
+}
+
+// ============================================================================
+// ASSIGNMENTS & SELF-REPORTED COMPLETIONS
+// ============================================================================
+
+/// Centralised academic assignment stored once and distributed to one or more divisions.
+/// Students never own or modify this record.
+model Assignment {
+  id                 String           @id @default(uuid()) @db.Uuid
+  institutionId      String           @map("institution_id") @db.Uuid
+  subjectId          String           @map("subject_id") @db.Uuid
+  createdByManagerId String           @map("created_by_manager_id") @db.Uuid
+  title              String
+  description        String?
+  instructions       String?
+  taskType           AssignmentType   @default(ASSIGNMENT) @map("task_type")
+  dueDate            DateTime         @map("due_date")
+  status             AssignmentStatus @default(DRAFT)
+  publishedAt        DateTime?        @map("published_at")
+  archivedAt         DateTime?        @map("archived_at")
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  institution      Institution            @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  subject          Subject                @relation(fields: [subjectId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  createdByManager Manager                @relation(fields: [createdByManagerId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  divisions        AssignmentDivision[]
+  attachments      AssignmentAttachment[]
+  completions      AssignmentCompletion[]
+
+  @@unique([id, institutionId])
+  @@index([institutionId, status, dueDate])
+  @@index([subjectId, status])
+  @@index([createdByManagerId])
+  @@index([dueDate])
+  @@map("assignments")
+}
+
+/// Many-to-many target mapping assigning a central Assignment to one or more Divisions.
+model AssignmentDivision {
+  id            String   @id @default(uuid()) @db.Uuid
+  institutionId String   @map("institution_id") @db.Uuid
+  assignmentId  String   @map("assignment_id") @db.Uuid
+  divisionId    String   @map("division_id") @db.Uuid
+  assignedAt    DateTime @default(now()) @map("assigned_at")
+
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  assignment  Assignment  @relation(fields: [assignmentId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  division    Division    @relation(fields: [divisionId, institutionId], references: [id, institutionId], onDelete: Restrict)
+
+  @@unique([assignmentId, divisionId])
+  @@index([divisionId, institutionId])
+  @@index([assignmentId])
+  @@map("assignment_divisions")
+}
+
+/// Links Resource files to an Assignment without duplicating file metadata.
+model AssignmentAttachment {
+  id            String   @id @default(uuid()) @db.Uuid
+  institutionId String   @map("institution_id") @db.Uuid
+  assignmentId  String   @map("assignment_id") @db.Uuid
+  resourceId    String   @map("resource_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  assignment  Assignment  @relation(fields: [assignmentId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  resource    Resource    @relation(fields: [resourceId, institutionId], references: [id, institutionId], onDelete: Restrict)
+
+  @@unique([assignmentId, resourceId])
+  @@index([resourceId])
+  @@map("assignment_attachments")
+}
+
+/// Individual student's self-reported completion record for an assignment.
+/// Represents self-reported completion only (not verified file submission).
+model AssignmentCompletion {
+  id            String           @id @default(uuid()) @db.Uuid
+  institutionId String           @map("institution_id") @db.Uuid
+  assignmentId  String           @map("assignment_id") @db.Uuid
+  studentId     String           @map("student_id") @db.Uuid
+  status        CompletionStatus @default(PENDING)
+  completedAt   DateTime?        @map("completed_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  assignment  Assignment  @relation(fields: [assignmentId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  student     Student     @relation(fields: [studentId, institutionId], references: [id, institutionId], onDelete: Restrict)
+
+  @@unique([assignmentId, studentId])
+  @@index([assignmentId, status])
+  @@index([studentId, status])
+  @@index([institutionId, status])
+  @@map("assignment_completions")
+}
+
+// ============================================================================
+// ACADEMIC RESOURCES
+// ============================================================================
+
+/// Subject-linked academic resource metadata. Binary files reside in Supabase Storage.
+model Resource {
+  id                  String             @id @default(uuid()) @db.Uuid
+  institutionId       String             @map("institution_id") @db.Uuid
+  subjectId           String             @map("subject_id") @db.Uuid
+  uploadedByManagerId String             @map("uploaded_by_manager_id") @db.Uuid
+  title               String
+  description         String?
+  resourceType        ResourceType       @default(PDF) @map("resource_type")
+  storageBucket       String?            @map("storage_bucket")
+  storagePath         String?            @map("storage_path")
+  externalUrl         String?            @map("external_url")
+  fileName            String?            @map("file_name")
+  mimeType            String?            @map("mime_type")
+  fileSizeBytes       BigInt?            @map("file_size_bytes")
+  visibility          ResourceVisibility @default(DIVISION)
+  isArchived          Boolean            @default(false) @map("is_archived")
+  createdAt           DateTime           @default(now()) @map("created_at")
+  updatedAt           DateTime           @updatedAt @map("updated_at")
+
+  institution           Institution            @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  subject               Subject                @relation(fields: [subjectId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  uploadedByManager     Manager                @relation(fields: [uploadedByManagerId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  divisions             ResourceDivision[]
+  assignmentAttachments AssignmentAttachment[]
+
+  @@unique([id, institutionId])
+  @@index([institutionId, subjectId, isArchived])
+  @@index([visibility, isArchived])
+  @@index([uploadedByManagerId])
+  @@map("resources")
+}
+
+/// Many-to-many target mapping assigning a Resource to one or more Divisions.
+model ResourceDivision {
+  id            String   @id @default(uuid()) @db.Uuid
+  institutionId String   @map("institution_id") @db.Uuid
+  resourceId    String   @map("resource_id") @db.Uuid
+  divisionId    String   @map("division_id") @db.Uuid
+  assignedAt    DateTime @default(now()) @map("assigned_at")
+
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  resource    Resource    @relation(fields: [resourceId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  division    Division    @relation(fields: [divisionId, institutionId], references: [id, institutionId], onDelete: Restrict)
+
+  @@unique([resourceId, divisionId])
+  @@index([divisionId, institutionId])
+  @@index([resourceId])
+  @@map("resource_divisions")
+}
+
+// ============================================================================
+// SCHEDULING: TIMETABLE & EXAMINATIONS
+// ============================================================================
+
+/// Weekly class timetable entry for a division and subject.
+model Timetable {
+  id                 String    @id @default(uuid()) @db.Uuid
+  institutionId      String    @map("institution_id") @db.Uuid
+  divisionId         String    @map("division_id") @db.Uuid
+  subjectId          String    @map("subject_id") @db.Uuid
+  createdByManagerId String?   @map("created_by_manager_id") @db.Uuid
+  dayOfWeek          DayOfWeek @map("day_of_week")
+  startTime          DateTime  @map("start_time") @db.Time(0)
+  endTime            DateTime  @map("end_time") @db.Time(0)
+  room               String?
+  academicYear       String    @map("academic_year")
+  isActive           Boolean   @default(true) @map("is_active")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  institution      Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  division         Division    @relation(fields: [divisionId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  subject          Subject     @relation(fields: [subjectId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  createdByManager Manager?    @relation(fields: [createdByManagerId, institutionId], references: [id, institutionId], onDelete: Restrict)
+
+  @@unique([divisionId, dayOfWeek, startTime, academicYear])
+  @@index([divisionId, dayOfWeek, isActive])
+  @@index([subjectId, isActive])
+  @@index([institutionId, academicYear])
+  @@map("timetables")
+}
+
+/// Examination / CA / practical schedule record for a subject and division.
+model Examination {
+  id                 String          @id @default(uuid()) @db.Uuid
+  institutionId      String          @map("institution_id") @db.Uuid
+  subjectId          String          @map("subject_id") @db.Uuid
+  divisionId         String          @map("division_id") @db.Uuid
+  createdByManagerId String?         @map("created_by_manager_id") @db.Uuid
+  title              String?
+  examType           ExaminationType @map("exam_type")
+  examDate           DateTime        @map("exam_date") @db.Date
+  startTime          DateTime        @map("start_time") @db.Time(0)
+  endTime            DateTime?       @map("end_time") @db.Time(0)
+  venue              String?
+  instructions       String?
+  isArchived         Boolean         @default(false) @map("is_archived")
+  createdAt          DateTime        @default(now()) @map("created_at")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
+
+  institution      Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  subject          Subject     @relation(fields: [subjectId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  division         Division    @relation(fields: [divisionId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  createdByManager Manager?    @relation(fields: [createdByManagerId, institutionId], references: [id, institutionId], onDelete: Restrict)
+
+  @@unique([divisionId, subjectId, examType, examDate, startTime])
+  @@index([divisionId, examDate, isArchived])
+  @@index([subjectId, examType])
+  @@index([institutionId, examDate])
+  @@map("examinations")
+}
+
+// ============================================================================
+// COMMUNICATION & AUDIT
+// ============================================================================
+
+/// Announcement published by a manager to an institution, department, or division.
+model Announcement {
+  id                 String             @id @default(uuid()) @db.Uuid
+  institutionId      String             @map("institution_id") @db.Uuid
+  createdByManagerId String             @map("created_by_manager_id") @db.Uuid
+  title              String
+  content            String
+  scope              AnnouncementScope  @default(DIVISION)
+  departmentId       String?            @map("department_id") @db.Uuid
+  divisionId         String?            @map("division_id") @db.Uuid
+  status             AnnouncementStatus @default(DRAFT)
+  publishedAt        DateTime?          @map("published_at")
+  expiresAt          DateTime?          @map("expires_at")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  institution      Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  createdByManager Manager     @relation(fields: [createdByManagerId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  department       Department? @relation(fields: [departmentId, institutionId], references: [id, institutionId], onDelete: Restrict)
+  division         Division?   @relation(fields: [divisionId, institutionId], references: [id, institutionId], onDelete: Restrict)
+
+  @@index([institutionId, status, publishedAt])
+  @@index([departmentId, status, publishedAt])
+  @@index([divisionId, status, publishedAt])
+  @@index([createdByManagerId])
+  @@map("announcements")
+}
+
+/// User-specific notification entry tracking read/unread state.
+model Notification {
+  id              String              @id @default(uuid()) @db.Uuid
+  recipientUserId String              @map("recipient_user_id") @db.Uuid
+  institutionId   String?             @map("institution_id") @db.Uuid
+  type            NotificationType    @default(SYSTEM)
+  title           String
+  content         String
+  entityType      AcademicEntityType? @map("entity_type")
+  entityId        String?             @map("entity_id") @db.Uuid
+  isRead          Boolean             @default(false) @map("is_read")
+  readAt          DateTime?           @map("read_at")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+
+  recipientUser User         @relation(fields: [recipientUserId], references: [id], onDelete: Restrict)
+  institution   Institution? @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+
+  @@index([recipientUserId, isRead, createdAt])
+  @@index([recipientUserId, createdAt])
+  @@index([institutionId, createdAt])
+  @@index([entityType, entityId])
+  @@map("notifications")
+}
+
+/// Immutable append-only audit log recording important actions across the platform.
+model ActivityLog {
+  id            String             @id @default(uuid()) @db.Uuid
+  institutionId String?            @map("institution_id") @db.Uuid
+  actorUserId   String             @map("actor_user_id") @db.Uuid
+  action        ActivityAction
+  entityType    AcademicEntityType @map("entity_type")
+  entityId      String             @map("entity_id") @db.Uuid
+  summary       String?
+  metadata      Json?
+  ipAddress     String?            @map("ip_address")
+  userAgent     String?            @map("user_agent")
+  createdAt     DateTime           @default(now()) @map("created_at")
+
+  institution Institution? @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  actorUser   User         @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([institutionId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId, createdAt])
+  @@index([action, createdAt])
+  @@map("activity_logs")
+}
