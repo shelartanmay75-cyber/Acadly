@@ -1,20 +1,28 @@
 import { Megaphone } from "lucide-react";
-
-export interface AnnouncementPreviewItem {
-  id: string;
-  title: string;
-  preview: string;
-  publishedDate: string;
-}
+import type { DashboardAnnouncementItem } from "../../types/dashboard";
 
 interface RecentAnnouncementsSectionProps {
-  items: readonly AnnouncementPreviewItem[];
+  items: readonly DashboardAnnouncementItem[];
   isLoading?: boolean;
+  error?: string | null;
+}
+
+function formatPublishedDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
 }
 
 export function RecentAnnouncementsSection({
   items,
   isLoading = false,
+  error = null,
 }: RecentAnnouncementsSectionProps) {
   return (
     <section
@@ -40,16 +48,14 @@ export function RecentAnnouncementsSection({
           </h2>
         </div>
 
-        <span
-          className="rounded border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider"
-          style={{
-            backgroundColor: "var(--md-surface-subtle)",
-            borderColor: "var(--md-border)",
-            color: "var(--md-text-muted)",
-          }}
-        >
-          Sample Placeholder
-        </span>
+        {!isLoading && !error && (
+          <span
+            className="md-tabular text-xs"
+            style={{ color: "var(--md-text-muted)" }}
+          >
+            {items.length} shown
+          </span>
+        )}
       </div>
 
       {isLoading ? (
@@ -62,10 +68,16 @@ export function RecentAnnouncementsSection({
             </div>
           ))}
         </div>
+      ) : error ? (
+        <div className="px-5 py-10 text-center">
+          <p className="text-sm" style={{ color: "var(--md-text-secondary)" }}>
+            Unable to load recent announcements.
+          </p>
+        </div>
       ) : items.length === 0 ? (
         <div className="px-5 py-10 text-center">
           <p className="text-sm" style={{ color: "var(--md-text-secondary)" }}>
-            No announcements published yet.
+            No published announcements within your scope yet.
           </p>
         </div>
       ) : (
@@ -88,10 +100,11 @@ export function RecentAnnouncementsSection({
                   {item.title}
                 </h3>
                 <time
+                  dateTime={item.publishedAt}
                   className="md-tabular shrink-0 text-[11px]"
                   style={{ color: "var(--md-text-muted)" }}
                 >
-                  {item.publishedDate}
+                  {formatPublishedDate(item.publishedAt)}
                 </time>
               </div>
               <p
@@ -100,6 +113,18 @@ export function RecentAnnouncementsSection({
               >
                 {item.preview}
               </p>
+              <div className="mt-2.5">
+                <span
+                  className="inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium tracking-wide"
+                  style={{
+                    backgroundColor: "var(--md-surface-subtle)",
+                    borderColor: "var(--md-border)",
+                    color: "var(--md-text-secondary)",
+                  }}
+                >
+                  {item.targetLabel}
+                </span>
+              </div>
             </li>
           ))}
         </ul>

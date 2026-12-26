@@ -1,4 +1,5 @@
 import { getAccessToken } from "./auth.service";
+import type { ManagerDashboardData } from "../types/dashboard";
 
 export interface BackendUserProfile {
   id: string;
@@ -27,14 +28,12 @@ function getApiBaseUrl(): string {
   return "http://localhost:5000/api";
 }
 
-/**
- * Verifies the current Supabase session with the Acadly backend (`GET /api/auth/me`).
- * The backend independently verifies the Bearer token and returns the
- * server-authoritative user record.
- */
-export async function fetchAuthenticatedUser(
-  explicitAccessToken?: string
-): Promise<ApiResult<BackendUserProfile>> {
+async function authorizedGet<T>(
+  path: string,
+  extract: (payload: unknown) => T | null,
+  explicitAccessToken?: string,
+  fallbackErrorMessage = "Unable to complete request."
+): Promise<ApiResult<T>> {
   const token = explicitAccessToken ?? (await getAccessToken());
   if (!token) {
     return {
@@ -49,7 +48,7 @@ export async function fetchAuthenticatedUser(
 
   let response: Response;
   try {
-    response = await fetch(`${getApiBaseUrl()}/auth/me`, {
+    response = await fetch(`${getApiBaseUrl()}${path}`, {
       method: "GET",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -61,8 +60,7 @@ export async function fetchAuthenticatedUser(
       data: null,
       error: {
         code: "NETWORK_ERROR",
-        message:
-          "Unable to reach the Acadly server to verify your session. Please try again.",
+        message: "Unable to reach the Acadly server. Please try again.",
         status: 0,
       },
     };
@@ -95,32 +93,69 @@ export async function fetchAuthenticatedUser(
         message:
           typeof parsedError?.message === "string"
             ? parsedError.message
-            : "Unable to verify your session with the server.",
+            : fallbackErrorMessage,
         status: response.status,
       },
     };
   }
 
-  const user =
-    payload &&
-    typeof payload === "object" &&
-    "data" in payload &&
-    payload.data &&
-    typeof payload.data === "object" &&
-    "user" in payload.data
-      ? (payload.data.user as BackendUserProfile)
-      : null;
-
-  if (!user) {
+  const data = extract(payload);
+  if (!data) {
     return {
       data: null,
       error: {
         code: "INVALID_RESPONSE",
-        message: "Received an unexpected response from the authentication API.",
+        message: "Received an unexpected response from the server.",
         status: response.status,
       },
     };
   }
 
-  return { data: user, error: null };
+  return { data, error: null };
+}
+
+/**
+ * Verifies the current Supabase session with the Acadly backend (`GET /api/auth/me`).
+ * The backend independently verifies the Bearer token and returns the
+ * server-authoritative user record.
+ */
+export async function fetchAuthenticatedUser(
+  explicitAccessToken?: string
+): Promise<ApiResult<BackendUserProfile>> {
+  return authorizedGet<BackendUserProfile>(
+    "/auth/me",
+    (payload) =>
+      payload &&
+      typeof payload === "object" &&
+      "data" in payload &&
+      payload.data &&
+      typeof payload.data === "object" &&
+      "user" in payload.data
+        ? (payload.data.user as BackendUserProfile)
+        : null,
+    explicitAccessToken,
+    "Unable to verify your session with the server."
+  );
+}
+
+/**
+ * Fetches live scoped Manager Dashboard metrics, upcoming/overdue deadlines,
+ * and recent announcements (`GET /api/dashboard/manager`).
+ */
+export async function fetchManagerDashboard(): Promise<
+  ApiResult<ManagerDashboardData>
+> {
+  return authorizedGet<ManagerDashboardData>(
+    "/dashboard/manager",
+    (payload) =>
+      payload &&
+      typeof payload === "object" &&
+      "data" in payload &&
+      payload.data &&
+      typeof payload.data === "object"
+        ? (payload.data as ManagerDashboardData)
+        : null,
+    undefined,
+    "Unable to load dashboard data."
+  );
 }

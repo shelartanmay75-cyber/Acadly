@@ -4,6 +4,7 @@ import express, {
   type Response,
 } from "express";
 import authRouter from "./routes/auth.routes";
+import dashboardRouter from "./routes/dashboard.routes";
 import roleRouter from "./routes/role.routes";
 import studentRouter from "./routes/student.routes";
 
@@ -60,6 +61,9 @@ export function createApp(): express.Express {
 
   // Super Admin role assignment routes (self-promotion forbidden).
   app.use("/api/roles", roleRouter);
+
+  // Scoped Manager Dashboard statistics & overview endpoint.
+  app.use("/api/dashboard", dashboardRouter);
 
   // 404 handler for unknown routes.
   app.use((_req: Request, res: Response) => {

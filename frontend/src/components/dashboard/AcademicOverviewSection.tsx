@@ -1,30 +1,45 @@
 import { Layers } from "lucide-react";
+import type { DashboardOverviewMeta } from "../../types/dashboard";
 
-interface OverviewItem {
-  label: string;
-  value: string;
+interface AcademicOverviewSectionProps {
+  overview: DashboardOverviewMeta | null;
+  isLoading?: boolean;
 }
 
-const OVERVIEW_ITEMS: readonly OverviewItem[] = [
-  {
-    label: "Authorised Scope",
-    value: "Loaded from backend in data phase",
-  },
-  {
-    label: "Active Term",
-    value: "Placeholder — configure academic year",
-  },
-  {
-    label: "Metrics Source",
-    value: "Awaiting live API connection",
-  },
-];
+function formatLastUpdated(iso: string | undefined): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    month: "short",
+    day: "numeric",
+  }).format(date);
+}
 
 /**
- * Compact, chart-free academic overview strip keeping the initial layout
- * balanced and uncluttered.
+ * Compact, chart-free academic overview strip displaying live scope metadata.
  */
-export function AcademicOverviewSection() {
+export function AcademicOverviewSection({
+  overview,
+  isLoading = false,
+}: AcademicOverviewSectionProps) {
+  const items = [
+    {
+      label: "Authorised Scope",
+      value: overview?.scopeLabel ?? "—",
+    },
+    {
+      label: "Active Divisions",
+      value: overview ? String(overview.activeDivisions) : "—",
+    },
+    {
+      label: "Last Synced",
+      value: formatLastUpdated(overview?.lastUpdatedAt),
+    },
+  ];
+
   return (
     <section
       className="md-card rounded-xl px-5 py-4"
@@ -47,7 +62,7 @@ export function AcademicOverviewSection() {
         </div>
 
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-6">
-          {OVERVIEW_ITEMS.map((item) => (
+          {items.map((item) => (
             <div key={item.label} className="space-y-0.5">
               <dt
                 className="text-[11px] font-medium uppercase tracking-wider"
@@ -55,12 +70,18 @@ export function AcademicOverviewSection() {
               >
                 {item.label}
               </dt>
-              <dd
-                className="text-xs font-medium"
-                style={{ color: "var(--md-text-secondary)" }}
-              >
-                {item.value}
-              </dd>
+              {isLoading ? (
+                <dd>
+                  <div className="md-skeleton mt-1 h-3.5 w-24 rounded" />
+                </dd>
+              ) : (
+                <dd
+                  className="md-tabular text-xs font-medium"
+                  style={{ color: "var(--md-text-secondary)" }}
+                >
+                  {item.value}
+                </dd>
+              )}
             </div>
           ))}
         </dl>

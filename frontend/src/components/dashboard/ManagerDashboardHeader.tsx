@@ -101,16 +101,6 @@ export function ManagerDashboardHeader({
               >
                 Dashboard
               </h1>
-              <span
-                className="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium"
-                style={{
-                  backgroundColor: "var(--md-blue-soft)",
-                  borderColor: "var(--md-blue-border)",
-                  color: "var(--md-blue)",
-                }}
-              >
-                Preview
-              </span>
             </div>
             <p
               className="text-sm leading-relaxed"
