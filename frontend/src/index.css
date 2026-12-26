@@ -1,0 +1,195 @@
+@import "tailwindcss";
+
+/* Acadly Design System – Jet Black, Cerulean Blue, Neon Rose */
+:root,
+html[data-theme="dark"] {
+  --bg: #08080b;
+  --bg-elevated: #101015;
+  --bg-subtle: #16161d;
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #f4f4f7;
+  --text-secondary: #a1a1b0;
+  --text-muted: #717182;
+  --cerulean: #0090d1;
+  --cerulean-soft: rgba(0, 144, 209, 0.14);
+  --cerulean-glow: rgba(0, 144, 209, 0.28);
+  --rose: #ff2e88;
+  --rose-soft: rgba(255, 46, 136, 0.12);
+  --rose-border: rgba(255, 46, 136, 0.35);
+  --skeleton-base: #15151c;
+  --skeleton-highlight: #22222c;
+  --btn-google-bg: #f4f4f7;
+  --btn-google-fg: #09090d;
+  --btn-google-hover: #e6e6ee;
+  color-scheme: dark;
+}
+
+html[data-theme="light"] {
+  --bg: #f6f7fb;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #eef0f6;
+  --border: rgba(15, 18, 28, 0.09);
+  --border-strong: rgba(15, 18, 28, 0.16);
+  --text-primary: #0b0d14;
+  --text-secondary: #4a5063;
+  --text-muted: #737a8f;
+  --cerulean: #0077b3;
+  --cerulean-soft: rgba(0, 119, 179, 0.1);
+  --cerulean-glow: rgba(0, 119, 179, 0.2);
+  --rose: #e11d74;
+  --rose-soft: rgba(225, 29, 116, 0.09);
+  --rose-border: rgba(225, 29, 116, 0.3);
+  --skeleton-base: #e6e8f0;
+  --skeleton-highlight: #f2f3f8;
+  --btn-google-bg: #0b0d14;
+  --btn-google-fg: #ffffff;
+  --btn-google-hover: #1d2130;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family:
+    "Inter",
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  background-color: var(--bg);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  transition:
+    background-color 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Smooth ambient backdrop accents */
+.acadly-backdrop {
+  background-image:
+    radial-gradient(
+      620px circle at 18% 14%,
+      var(--cerulean-soft),
+      transparent 60%
+    ),
+    radial-gradient(
+      520px circle at 84% 86%,
+      var(--rose-soft),
+      transparent 58%
+    );
+}
+
+.acadly-surface {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border);
+  transition:
+    background-color 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Skeleton handoff shimmer */
+@keyframes acadly-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--skeleton-base) 25%,
+    var(--skeleton-highlight) 50%,
+    var(--skeleton-base) 75%
+  );
+  background-size: 200% 100%;
+  animation: acadly-shimmer 1.45s ease-in-out infinite;
+}
+
+/* Theme toggle squash-and-stretch animation */
+@keyframes thumb-squash-right {
+  0% {
+    transform: translateX(0) scaleX(1) scaleY(1);
+  }
+  35% {
+    transform: translateX(8px) scaleX(1.36) scaleY(0.76);
+  }
+  72% {
+    transform: translateX(22px) scaleX(0.92) scaleY(1.08);
+  }
+  100% {
+    transform: translateX(22px) scaleX(1) scaleY(1);
+  }
+}
+
+@keyframes thumb-squash-left {
+  0% {
+    transform: translateX(22px) scaleX(1) scaleY(1);
+  }
+  35% {
+    transform: translateX(14px) scaleX(1.36) scaleY(0.76);
+  }
+  72% {
+    transform: translateX(0) scaleX(0.92) scaleY(1.08);
+  }
+  100% {
+    transform: translateX(0) scaleX(1) scaleY(1);
+  }
+}
+
+.theme-thumb {
+  transform: translateX(0);
+  will-change: transform;
+}
+
+.theme-thumb[data-pos="light"] {
+  transform: translateX(22px);
+}
+
+.theme-thumb[data-anim="to-light"] {
+  animation: thumb-squash-right 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.theme-thumb[data-anim="to-dark"] {
+  animation: thumb-squash-left 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Fade-in handoff once skeleton resolves */
+@keyframes acadly-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: acadly-fade-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer,
+  .theme-thumb,
+  .animate-fade-up {
+    animation: none !important;
+    transition: none !important;
+  }
+}

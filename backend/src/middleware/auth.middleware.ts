@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import { DatabaseConnectionError } from "../config/prisma";
 import {
   AuthError,
   extractBearerToken,
@@ -8,10 +9,12 @@ import {
 
 /**
  * Verifies the incoming Supabase access token and attaches the server-resolved
- * Acadly user identity and roles to `req.auth`.
+ * Acadly user identity to `req.auth`.
  *
- * Role-based authorisation checks (Student / Manager / Super Admin / division
- * scopes) are intentionally handled separately in subsequent phases.
+ * Security notes:
+ * - Reads the token strictly from the `Authorization: Bearer <token>` header.
+ * - Never trusts user IDs, emails, or roles supplied by the frontend.
+ * - Role-based permissions are intentionally deferred to subsequent phases.
  */
 export async function authenticateRequest(
   req: Request,
@@ -26,6 +29,17 @@ export async function authenticateRequest(
   } catch (error) {
     if (error instanceof AuthError) {
       res.status(error.statusCode).json({
+        success: false,
+        error: {
+          code: error.code,
+          message: error.message,
+        },
+      });
+      return;
+    }
+
+    if (error instanceof DatabaseConnectionError) {
+      res.status(503).json({
         success: false,
         error: {
           code: error.code,

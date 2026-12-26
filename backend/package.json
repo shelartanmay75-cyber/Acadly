@@ -6,6 +6,7 @@
   "main": "dist/config/prisma.js",
   "scripts": {
     "build": "tsc",
+    "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",
