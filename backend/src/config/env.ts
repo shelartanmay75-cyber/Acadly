@@ -17,6 +17,8 @@ export interface SupabaseEnvConfig {
   url: string;
   anonKey: string;
   serviceRoleKey: string | undefined;
+  storageBucket: string;
+  maxAttachmentBytes: number;
 }
 
 const VALID_NODE_ENVS: ReadonlySet<string> = new Set([
@@ -215,11 +217,20 @@ export function getSupabaseConfig(): SupabaseEnvConfig {
   }
 
   const rawServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const storageBucket =
+    process.env.SUPABASE_STORAGE_BUCKET?.trim() || "acadly-resources";
+  const rawMaxMb = Number(process.env.MAX_ATTACHMENT_SIZE_MB ?? "10");
+  const maxMb =
+    Number.isFinite(rawMaxMb) && rawMaxMb >= 1 && rawMaxMb <= 50
+      ? rawMaxMb
+      : 10;
 
   cachedSupabaseConfig = {
     url: validateSupabaseUrl(rawUrl),
     anonKey: rawAnonKey.trim(),
     serviceRoleKey: rawServiceRoleKey || undefined,
+    storageBucket,
+    maxAttachmentBytes: Math.round(maxMb * 1024 * 1024),
   };
 
   return cachedSupabaseConfig;

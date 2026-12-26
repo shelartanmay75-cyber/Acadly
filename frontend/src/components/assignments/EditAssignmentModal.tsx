@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { AssignmentAttachmentsManager } from "./AssignmentAttachmentsManager";
 import { EntityFormModal } from "../academics/EntityFormModal";
 import { updateAssignmentApi } from "../../services/assignments.api";
 import type {
@@ -248,6 +249,18 @@ export function EditAssignmentModal({
           style={inputStyle}
         />
       </div>
+
+      {assignment && (
+        <div
+          className="border-t pt-4"
+          style={{ borderColor: "var(--mgr-border)" }}
+        >
+          <AssignmentAttachmentsManager
+            assignmentId={assignment.id}
+            readOnly={assignment.status === "ARCHIVED"}
+          />
+        </div>
+      )}
     </EntityFormModal>
   );
 }

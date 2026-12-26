@@ -5,11 +5,14 @@ import {
   CalendarClock,
   CheckCircle2,
   ClipboardList,
+  Paperclip,
   Pencil,
   Plus,
   Send,
   Trash2,
+  X,
 } from "lucide-react";
+import { AssignmentAttachmentsManager } from "../../components/assignments/AssignmentAttachmentsManager";
 import { CreateAssignmentModal } from "../../components/assignments/CreateAssignmentModal";
 import { EditAssignmentModal } from "../../components/assignments/EditAssignmentModal";
 import { UpdateDeadlineModal } from "../../components/assignments/UpdateDeadlineModal";
@@ -75,6 +78,8 @@ export function AssignmentsPage() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<AssignmentRecord | null>(null);
+  const [attachmentsTarget, setAttachmentsTarget] =
+    useState<AssignmentRecord | null>(null);
   const [deadlineTarget, setDeadlineTarget] = useState<AssignmentRecord | null>(
     null
   );
@@ -389,6 +394,13 @@ export function AssignmentsPage() {
                             Publish
                           </Button>
                         )}
+                        <IconButton
+                          label="Manage attachments"
+                          size="sm"
+                          onClick={() => setAttachmentsTarget(a)}
+                        >
+                          <Paperclip className="h-3.5 w-3.5" />
+                        </IconButton>
                         {a.status !== "ARCHIVED" && (
                           <>
                             <IconButton
@@ -467,6 +479,66 @@ export function AssignmentsPage() {
           void loadAssignments();
         }}
       />
+
+      {attachmentsTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="attachments-modal-title"
+        >
+          <div
+            className="mgr-backdrop absolute inset-0"
+            style={{ backgroundColor: "var(--mgr-overlay)" }}
+            onClick={() => setAttachmentsTarget(null)}
+          />
+          <div
+            className="mgr-dialog relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border p-6 shadow-2xl shadow-black/40"
+            style={{
+              backgroundColor: "var(--mgr-surface)",
+              borderColor: "var(--mgr-border-hover)",
+            }}
+          >
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <h2
+                  id="attachments-modal-title"
+                  className="text-base font-semibold tracking-tight"
+                  style={{ color: "var(--mgr-text-primary)" }}
+                >
+                  Attachments
+                </h2>
+                <p
+                  className="mt-0.5 text-xs"
+                  style={{ color: "var(--mgr-text-secondary)" }}
+                >
+                  {attachmentsTarget.title}
+                </p>
+              </div>
+              <IconButton
+                label="Close dialog"
+                size="sm"
+                onClick={() => setAttachmentsTarget(null)}
+              >
+                <X className="h-4 w-4" />
+              </IconButton>
+            </div>
+            <AssignmentAttachmentsManager
+              assignmentId={attachmentsTarget.id}
+              readOnly={attachmentsTarget.status === "ARCHIVED"}
+              onChange={(count) => {
+                setAssignments((prev) =>
+                  prev.map((row) =>
+                    row.id === attachmentsTarget.id
+                      ? { ...row, attachmentCount: count }
+                      : row
+                  )
+                );
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       <UpdateDeadlineModal
         assignment={deadlineTarget}

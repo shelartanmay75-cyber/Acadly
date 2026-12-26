@@ -48,6 +48,24 @@ export interface DeadlineUpdateResult {
   assignment: AssignmentRecord;
 }
 
+export interface AssignmentAttachmentItem {
+  attachmentId: string;
+  resourceId: string;
+  fileName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  resourceType: string;
+  uploadedBy: string;
+  uploadedAt: string;
+}
+
+export interface SignedAttachmentDownload {
+  url: string;
+  fileName: string;
+  mimeType: string;
+  expiresInSeconds: number;
+}
+
 export interface AssignmentFormOptions {
   subjects: Array<{
     id: string;
