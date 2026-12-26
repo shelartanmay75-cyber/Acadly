@@ -234,3 +234,16 @@ export function buildAssignmentStoragePath(
   const objectId = crypto.randomUUID();
   return `institutions/${institutionId}/assignments/${assignmentId}/${objectId}${extension.toLowerCase()}`;
 }
+
+/**
+ * Generates a collision-proof, institution- and subject-scoped storage path
+ * for academic resources without incorporating untrusted client filenames.
+ */
+export function buildResourceStoragePath(
+  institutionId: string,
+  subjectId: string,
+  extension: string
+): string {
+  const objectId = crypto.randomUUID();
+  return `institutions/${institutionId}/resources/${subjectId}/${objectId}${extension.toLowerCase()}`;
+}

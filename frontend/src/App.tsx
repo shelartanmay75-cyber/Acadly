@@ -12,6 +12,7 @@ import { AssignmentsPage } from "./pages/manager/AssignmentsPage";
 import { ExaminationsPage } from "./pages/manager/ExaminationsPage";
 import { ManagerDashboardPage } from "./pages/manager/ManagerDashboardPage";
 import { ManagerPlaceholderPage } from "./pages/manager/ManagerPlaceholderPage";
+import { ResourcesPage } from "./pages/manager/ResourcesPage";
 import { StudentsPage } from "./pages/manager/StudentsPage";
 import { TimetablePage } from "./pages/manager/TimetablePage";
 import { ProtectedRoute } from "./routes/ProtectedRoute";
@@ -43,6 +44,7 @@ export function App() {
                 <Route path="assignments" element={<AssignmentsPage />} />
                 <Route path="timetable" element={<TimetablePage />} />
                 <Route path="examinations" element={<ExaminationsPage />} />
+                <Route path="resources" element={<ResourcesPage />} />
                 {ALL_MANAGER_NAV_ITEMS.filter(
                   (item) =>
                     item.path &&
@@ -52,7 +54,8 @@ export function App() {
                     item.path !== "/manager/subjects" &&
                     item.path !== "/manager/assignments" &&
                     item.path !== "/manager/timetable" &&
-                    item.path !== "/manager/examinations"
+                    item.path !== "/manager/examinations" &&
+                    item.path !== "/manager/resources"
                 ).map((item) => (
                   <Route
                     key={item.id}

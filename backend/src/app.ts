@@ -12,6 +12,7 @@ import assignmentRouter from "./routes/assignment.routes";
 import authRouter from "./routes/auth.routes";
 import dashboardRouter from "./routes/dashboard.routes";
 import examinationRouter from "./routes/examination.routes";
+import resourceRouter from "./routes/resource.routes";
 import roleRouter from "./routes/role.routes";
 import studentRouter from "./routes/student.routes";
 import timetableRouter from "./routes/timetable.routes";
@@ -86,6 +87,9 @@ export function createApp(): express.Express {
 
   // Scoped CA & examination management routes.
   app.use("/api/examinations", examinationRouter);
+
+  // Scoped academic resource library & private storage routes.
+  app.use("/api/resources", resourceRouter);
 
   // 404 handler for unknown routes.
   app.use((_req: Request, res: Response) => {
