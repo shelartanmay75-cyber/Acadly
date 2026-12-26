@@ -5,6 +5,7 @@ import { AuthCallbackPage } from "./pages/auth/AuthCallbackPage";
 import { AuthenticatedHomePage } from "./pages/auth/AuthenticatedHomePage";
 import { LandingPage } from "./pages/auth/LandingPage";
 import { LoginPage } from "./pages/auth/LoginPage";
+import { ManagerDashboardPage } from "./pages/manager/ManagerDashboardPage";
 import { ProtectedRoute } from "./routes/ProtectedRoute";
 import { PublicOnlyRoute } from "./routes/PublicOnlyRoute";
 
@@ -26,6 +27,7 @@ export function App() {
             {/* Protected authenticated routes (role permissions deferred) */}
             <Route element={<ProtectedRoute />}>
               <Route path="/app" element={<AuthenticatedHomePage />} />
+              <Route path="/manager" element={<ManagerDashboardPage />} />
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />

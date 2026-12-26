@@ -1,0 +1,151 @@
+/* Scoped Acadly Manager Dashboard design tokens & micro-interactions */
+/* Preserves global theme variables and existing ThemeToggle squash animation. */
+
+.md-shell,
+html[data-theme="dark"] .md-shell {
+  --md-bg: #0a0a0c;
+  --md-surface: #151519;
+  --md-surface-hover: #1a1a20;
+  --md-surface-subtle: #101014;
+  --md-border: #25252c;
+  --md-border-hover: #34343e;
+  --md-text-primary: #f4f4f5;
+  --md-text-secondary: #a1a1aa;
+  --md-text-muted: #71717a;
+  --md-blue: #007fff;
+  --md-blue-soft: rgba(0, 127, 255, 0.12);
+  --md-blue-border: rgba(0, 127, 255, 0.28);
+  --md-rose: #ff3b81;
+  --md-rose-soft: rgba(255, 59, 129, 0.12);
+  --md-rose-border: rgba(255, 59, 129, 0.28);
+  --md-skeleton-a: #18181f;
+  --md-skeleton-b: #23232c;
+  background-color: var(--md-bg);
+  color: var(--md-text-primary);
+}
+
+html[data-theme="light"] .md-shell {
+  --md-bg: #f6f7fa;
+  --md-surface: #ffffff;
+  --md-surface-hover: #fafbfe;
+  --md-surface-subtle: #f1f3f7;
+  --md-border: #e3e5ec;
+  --md-border-hover: #cfd3de;
+  --md-text-primary: #0f1117;
+  --md-text-secondary: #525766;
+  --md-text-muted: #757b8c;
+  --md-blue: #0066cc;
+  --md-blue-soft: rgba(0, 102, 204, 0.09);
+  --md-blue-border: rgba(0, 102, 204, 0.24);
+  --md-rose: #d91b60;
+  --md-rose-soft: rgba(217, 27, 96, 0.08);
+  --md-rose-border: rgba(217, 27, 96, 0.24);
+  --md-skeleton-a: #e8eaf1;
+  --md-skeleton-b: #f3f4f8;
+}
+
+.md-shell {
+  min-height: 100vh;
+  transition:
+    background-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.md-card {
+  background-color: var(--md-surface);
+  border: 1px solid var(--md-border);
+  transition:
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.md-card-interactive:hover {
+  border-color: var(--md-border-hover);
+  background-color: var(--md-surface-hover);
+  transform: translateY(-1px);
+}
+
+.md-row {
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.md-row:hover {
+  background-color: var(--md-surface-hover);
+}
+
+.md-btn {
+  transition:
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.md-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@keyframes md-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.md-enter {
+  animation: md-fade-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.md-enter-delay-1 {
+  animation-delay: 50ms;
+}
+
+.md-enter-delay-2 {
+  animation-delay: 100ms;
+}
+
+.md-enter-delay-3 {
+  animation-delay: 150ms;
+}
+
+@keyframes md-skeleton-pulse {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.md-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--md-skeleton-a) 25%,
+    var(--md-skeleton-b) 50%,
+    var(--md-skeleton-a) 75%
+  );
+  background-size: 200% 100%;
+  animation: md-skeleton-pulse 1.5s ease-in-out infinite;
+}
+
+.md-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-shell,
+  .md-card,
+  .md-card-interactive:hover,
+  .md-row,
+  .md-btn,
+  .md-enter,
+  .md-skeleton {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
