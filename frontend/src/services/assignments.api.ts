@@ -5,6 +5,8 @@ import type {
   AssignmentRecord,
   AssignmentStatus,
   CreateAssignmentPayload,
+  DeadlineUpdateResult,
+  UpdateAssignmentPayload,
 } from "../types/assignment";
 
 function getApiBaseUrl(): string {
@@ -128,5 +130,67 @@ export function publishAssignmentApi(assignmentId: string) {
         ? (p.data.assignment as AssignmentRecord)
         : null,
     "Unable to publish assignment."
+  );
+}
+
+export function updateAssignmentApi(
+  assignmentId: string,
+  payload: UpdateAssignmentPayload
+) {
+  return request<AssignmentRecord>(
+    `/assignments/${encodeURIComponent(assignmentId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+    (p) =>
+      p && typeof p === "object" && "data" in p && p.data && typeof p.data === "object" && "assignment" in p.data
+        ? (p.data.assignment as AssignmentRecord)
+        : null,
+    "Unable to update assignment."
+  );
+}
+
+export function updateAssignmentDeadlineApi(
+  assignmentId: string,
+  dueDate: string
+) {
+  return request<DeadlineUpdateResult>(
+    `/assignments/${encodeURIComponent(assignmentId)}/deadline`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dueDate }),
+    },
+    (p) =>
+      p && typeof p === "object" && "data" in p && p.data && typeof p.data === "object"
+        ? (p.data as DeadlineUpdateResult)
+        : null,
+    "Unable to update assignment deadline."
+  );
+}
+
+export function archiveAssignmentApi(assignmentId: string) {
+  return request<AssignmentRecord>(
+    `/assignments/${encodeURIComponent(assignmentId)}/archive`,
+    { method: "POST" },
+    (p) =>
+      p && typeof p === "object" && "data" in p && p.data && typeof p.data === "object" && "assignment" in p.data
+        ? (p.data.assignment as AssignmentRecord)
+        : null,
+    "Unable to archive assignment."
+  );
+}
+
+export function deleteAssignmentApi(assignmentId: string) {
+  return request<{ deleted: boolean }>(
+    `/assignments/${encodeURIComponent(assignmentId)}`,
+    { method: "DELETE" },
+    (p) =>
+      p && typeof p === "object" && "data" in p && p.data && typeof p.data === "object"
+        ? (p.data as { deleted: boolean })
+        : null,
+    "Unable to delete assignment."
   );
 }

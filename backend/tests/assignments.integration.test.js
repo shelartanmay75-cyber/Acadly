@@ -39,6 +39,7 @@ function resetStore() {
     ],
     assignments: [],
     assignmentDivisions: [],
+    completions: [],
     logs: [],
     users: [
       { id: USER_MGR_A, fullName: "Mgr A", email: "mgr@acadly.edu", accountStatus: "ACTIVE", isPlatformAdmin: false, authProviderId: "sub-mgr-a", memberships: [{ institutionId: INST_1, role: "MANAGER" }], managerProfiles: [{ id: MGR_A_ID, institutionId: INST_1, scopes: [{ scopeType: "DIVISION", departmentId: DEPT_CS, divisionId: DIV_CS_A }] }], studentProfiles: [] },
@@ -73,15 +74,33 @@ function makePrisma() {
         if (!a) return null;
         return {
           ...a,
+          subject: store.subjects.find((s) => s.id === a.subjectId),
           divisions: store.assignmentDivisions
             .filter((ad) => ad.assignmentId === a.id)
-            .map((ad) => ({ division: store.divisions.find((d) => d.id === ad.divisionId) })),
+            .map((ad) => ({
+              divisionId: ad.divisionId,
+              division: store.divisions.find((d) => d.id === ad.divisionId),
+            })),
+          _count: {
+            attachments: 0,
+            completions: store.completions.filter((c) => c.assignmentId === a.id).length,
+          },
         };
       },
       update: async ({ where, data }) => {
         const a = store.assignments.find((x) => x.id === where.id);
         Object.assign(a, data);
-        return { ...a, subject: store.subjects.find((s) => s.id === a.subjectId) };
+        return {
+          ...a,
+          subject: store.subjects.find((s) => s.id === a.subjectId),
+          _count: {
+            attachments: 0,
+            completions: store.completions.filter((c) => c.assignmentId === a.id).length,
+          },
+        };
+      },
+      delete: async ({ where }) => {
+        store.assignments = store.assignments.filter((x) => x.id !== where.id);
       },
       findMany: async ({ where }) => {
         return store.assignments
@@ -102,7 +121,10 @@ function makePrisma() {
             divisions: store.assignmentDivisions
               .filter((ad) => ad.assignmentId === a.id)
               .map((ad) => ({ division: store.divisions.find((d) => d.id === ad.divisionId) })),
-            _count: { attachments: 0 },
+            _count: {
+              attachments: 0,
+              completions: store.completions.filter((c) => c.assignmentId === a.id).length,
+            },
           }));
       },
     },
@@ -111,9 +133,20 @@ function makePrisma() {
         store.assignmentDivisions.push(...data);
         return { count: data.length };
       },
+      deleteMany: async ({ where }) => {
+        store.assignmentDivisions = store.assignmentDivisions.filter(
+          (ad) =>
+            !(
+              ad.assignmentId === where.assignmentId &&
+              (!where.divisionId?.in || where.divisionId.in.includes(ad.divisionId))
+            )
+        );
+        return { count: 1 };
+      },
     },
     assignmentAttachment: {
       createMany: async ({ data }) => ({ count: data.length }),
+      deleteMany: async () => ({ count: 0 }),
     },
     activityLog: {
       create: async ({ data }) => { store.logs.push(data); return data; },
@@ -258,5 +291,106 @@ describe("Assignment Creation & Publishing API (Prompt 6)", () => {
     assert.equal(stuList.length, 1);
     assert.equal(stuList[0].id, draft.id);
     assert.equal(store.logs.length, 2);
+  });
+
+  it("supports editing, deadline updates with audit logs, archiving with preserved history, and deletion safeguards (Prompt 7)", async () => {
+    const active = store.assignments[0];
+    assert.ok(active);
+
+    // Seed a student completion record on active assignment
+    store.completions.push({ id: "cmp-1", assignmentId: active.id, studentId: "stu-1", status: "COMPLETED" });
+
+    // Student CANNOT edit, update deadline, archive, or delete -> 403
+    for (const [method, suffix, body] of [
+      ["PATCH", "", { title: "Hack" }],
+      ["PATCH", "/deadline", { dueDate: FUTURE }],
+      ["POST", "/archive", undefined],
+      ["DELETE", "", undefined],
+    ]) {
+      const r = await fetch(`${baseUrl}/api/assignments/${active.id}${suffix}`, {
+        method,
+        headers: {
+          Authorization: "Bearer tok-stu-a",
+          ...(body ? { "Content-Type": "application/json" } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      assert.equal(r.status, 403);
+    }
+
+    // Manager edits title & blocks move to unassigned Division B -> 403
+    let r = await fetch(`${baseUrl}/api/assignments/${active.id}`, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer tok-mgr-a", "Content-Type": "application/json" },
+      body: JSON.stringify({ divisionIds: [DIV_CS_B] }),
+    });
+    assert.equal(r.status, 403);
+
+    r = await fetch(`${baseUrl}/api/assignments/${active.id}`, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer tok-mgr-a", "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Updated ER Modeling Task" }),
+    });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).data.assignment.title, "Updated ER Modeling Task");
+
+    // Deadline update records previous & new due date in ActivityLog
+    const laterDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+    r = await fetch(`${baseUrl}/api/assignments/${active.id}/deadline`, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer tok-mgr-a", "Content-Type": "application/json" },
+      body: JSON.stringify({ dueDate: laterDate }),
+    });
+    assert.equal(r.status, 200);
+    const dlResult = (await r.json()).data;
+    assert.equal(dlResult.newDueDate, laterDate);
+    assert.ok(dlResult.previousDueDate);
+    const dlLog = store.logs[store.logs.length - 1];
+    assert.equal(dlLog.metadata.changeType, "DEADLINE_UPDATE");
+    assert.equal(dlLog.metadata.newDueDate, laterDate);
+
+    // Deleting assignment WITH completion history is BLOCKED (409 HAS_STUDENT_ACTIVITY)
+    r = await fetch(`${baseUrl}/api/assignments/${active.id}`, {
+      method: "DELETE",
+      headers: { Authorization: "Bearer tok-mgr-a" },
+    });
+    assert.equal(r.status, 409);
+    assert.equal((await r.json()).error.code, "HAS_STUDENT_ACTIVITY");
+    assert.equal(store.completions.length, 1);
+
+    // Archive succeeds, hides from student, and preserves completion history!
+    r = await fetch(`${baseUrl}/api/assignments/${active.id}/archive`, {
+      method: "POST",
+      headers: { Authorization: "Bearer tok-mgr-a" },
+    });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).data.assignment.status, "ARCHIVED");
+    assert.equal(store.completions.length, 1);
+
+    r = await fetch(`${baseUrl}/api/assignments`, {
+      headers: { Authorization: "Bearer tok-stu-a" },
+    });
+    assert.equal((await r.json()).data.assignments.length, 0);
+
+    // Editing or updating deadline of archived assignment is blocked (400)
+    r = await fetch(`${baseUrl}/api/assignments/${active.id}`, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer tok-mgr-a", "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Re-edit Archived" }),
+    });
+    assert.equal(r.status, 400);
+
+    // Creating a fresh unused DRAFT with 0 completions CAN be deleted cleanly
+    r = await fetch(`${baseUrl}/api/assignments`, {
+      method: "POST",
+      headers: { Authorization: "Bearer tok-mgr-a", "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Unused Draft", subjectId: SUB_CS, divisionIds: [DIV_CS_A], dueDate: FUTURE, status: "DRAFT" }),
+    });
+    const unused = (await r.json()).data.assignment;
+    r = await fetch(`${baseUrl}/api/assignments/${unused.id}`, {
+      method: "DELETE",
+      headers: { Authorization: "Bearer tok-mgr-a" },
+    });
+    assert.equal(r.status, 200);
   });
 });

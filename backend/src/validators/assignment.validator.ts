@@ -34,6 +34,16 @@ export interface AssignmentListFilters {
   divisionId?: string;
 }
 
+export interface UpdateAssignmentInput {
+  title?: string;
+  description?: string | null;
+  instructions?: string | null;
+  taskType?: AssignmentType;
+  subjectId?: string;
+  divisionIds?: string[];
+  dueDate?: Date;
+}
+
 function parseIsoDate(raw: unknown): Date | null {
   if (typeof raw !== "string" || !raw.trim()) return null;
   const d = new Date(raw.trim());
@@ -202,4 +212,117 @@ export function validateAssignmentListFilters(
       divisionId,
     },
   };
+}
+
+export function validateUpdateAssignment(
+  body: unknown
+): { data?: UpdateAssignmentInput; errors: string[] } {
+  const errors: string[] = [];
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { errors: ["Request body must be a JSON object."] };
+  }
+
+  const r = body as Record<string, unknown>;
+  const data: UpdateAssignmentInput = {};
+
+  if ("title" in r) {
+    const title = typeof r.title === "string" ? r.title.trim() : "";
+    if (title.length < 3 || title.length > 160) {
+      errors.push("Title must be between 3 and 160 characters.");
+    } else {
+      data.title = title;
+    }
+  }
+
+  if ("description" in r) {
+    if (r.description === null || r.description === "") {
+      data.description = null;
+    } else if (typeof r.description === "string" && r.description.trim().length <= 3000) {
+      data.description = r.description.trim();
+    } else {
+      errors.push("Description must be at most 3,000 characters.");
+    }
+  }
+
+  if ("instructions" in r) {
+    if (r.instructions === null || r.instructions === "") {
+      data.instructions = null;
+    } else if (typeof r.instructions === "string" && r.instructions.trim().length <= 4000) {
+      data.instructions = r.instructions.trim();
+    } else {
+      errors.push("Instructions must be at most 4,000 characters.");
+    }
+  }
+
+  if ("taskType" in r) {
+    const raw = typeof r.taskType === "string" ? r.taskType.trim().toUpperCase() : "";
+    if (!VALID_TASK_TYPES.has(raw as AssignmentType)) {
+      errors.push(`Invalid taskType "${raw}".`);
+    } else {
+      data.taskType = raw as AssignmentType;
+    }
+  }
+
+  if ("subjectId" in r) {
+    const val = typeof r.subjectId === "string" ? r.subjectId.trim() : "";
+    if (!isValidUuid(val)) {
+      errors.push("subjectId must be a valid UUID.");
+    } else {
+      data.subjectId = val;
+    }
+  }
+
+  if ("divisionIds" in r) {
+    const rawDivIds = Array.isArray(r.divisionIds) ? r.divisionIds : [];
+    const divisionIds = Array.from(
+      new Set(
+        rawDivIds
+          .filter((id): id is string => typeof id === "string")
+          .map((id) => id.trim())
+          .filter(Boolean)
+      )
+    );
+    if (divisionIds.length === 0) {
+      errors.push("At least one target division is required.");
+    } else if (divisionIds.some((id) => !isValidUuid(id))) {
+      errors.push("All divisionIds must be valid UUIDs.");
+    } else {
+      data.divisionIds = divisionIds;
+    }
+  }
+
+  if ("dueDate" in r) {
+    const dueDate = parseIsoDate(r.dueDate);
+    if (!dueDate) {
+      errors.push("A valid dueDate is required.");
+    } else {
+      data.dueDate = dueDate;
+    }
+  }
+
+  if (errors.length > 0) {
+    return { errors };
+  }
+
+  if (Object.keys(data).length === 0) {
+    return { errors: ["Provide at least one editable assignment field to update."] };
+  }
+
+  return { data, errors: [] };
+}
+
+export function validateDeadlineUpdate(
+  body: unknown
+): { dueDate?: Date; errors: string[] } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { errors: ["Request body must be a JSON object."] };
+  }
+
+  const r = body as Record<string, unknown>;
+  const dueDate = parseIsoDate(r.dueDate);
+  if (!dueDate) {
+    return { errors: ["A valid dueDate is required."] };
+  }
+
+  return { dueDate, errors: [] };
 }

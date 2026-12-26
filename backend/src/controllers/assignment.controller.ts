@@ -1,16 +1,22 @@
 import type { Request, Response } from "express";
 import { DatabaseConnectionError } from "../config/prisma";
 import {
+  archiveAssignment,
   AssignmentServiceError,
   createAssignment,
+  deleteAssignmentSafely,
   getAssignmentFormOptions,
   listAssignments,
   publishAssignment,
+  updateAssignment,
+  updateAssignmentDeadline,
 } from "../services/assignment.service";
 import { AuthorizationError } from "../services/authorization.service";
 import {
   validateAssignmentListFilters,
   validateCreateAssignment,
+  validateDeadlineUpdate,
+  validateUpdateAssignment,
 } from "../validators/assignment.validator";
 import { isValidUuid } from "../validators/student.validator";
 
@@ -107,6 +113,104 @@ export async function handlePublishAssignment(req: Request, res: Response) {
   try {
     const assignment = await publishAssignment(req.auth!, id);
     res.status(200).json({ success: true, data: { assignment } });
+  } catch (error) {
+    handleError(res, error);
+  }
+}
+
+export async function handleUpdateAssignment(req: Request, res: Response) {
+  const id = String(req.params.assignmentId ?? "").trim();
+  if (!isValidUuid(id)) {
+    res.status(400).json({
+      success: false,
+      error: { code: "VALIDATION_ERROR", message: "assignmentId must be a valid UUID." },
+    });
+    return;
+  }
+
+  const v = validateUpdateAssignment(req.body);
+  if (!v.data) {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: "VALIDATION_ERROR",
+        message: v.errors[0] ?? "Invalid assignment update payload.",
+        details: v.errors,
+      },
+    });
+    return;
+  }
+
+  try {
+    const assignment = await updateAssignment(req.auth!, id, v.data);
+    res.status(200).json({ success: true, data: { assignment } });
+  } catch (error) {
+    handleError(res, error);
+  }
+}
+
+export async function handleUpdateAssignmentDeadline(req: Request, res: Response) {
+  const id = String(req.params.assignmentId ?? "").trim();
+  if (!isValidUuid(id)) {
+    res.status(400).json({
+      success: false,
+      error: { code: "VALIDATION_ERROR", message: "assignmentId must be a valid UUID." },
+    });
+    return;
+  }
+
+  const v = validateDeadlineUpdate(req.body);
+  if (!v.dueDate) {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: "VALIDATION_ERROR",
+        message: v.errors[0] ?? "Invalid due date.",
+        details: v.errors,
+      },
+    });
+    return;
+  }
+
+  try {
+    const result = await updateAssignmentDeadline(req.auth!, id, v.dueDate);
+    res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    handleError(res, error);
+  }
+}
+
+export async function handleArchiveAssignment(req: Request, res: Response) {
+  const id = String(req.params.assignmentId ?? "").trim();
+  if (!isValidUuid(id)) {
+    res.status(400).json({
+      success: false,
+      error: { code: "VALIDATION_ERROR", message: "assignmentId must be a valid UUID." },
+    });
+    return;
+  }
+
+  try {
+    const assignment = await archiveAssignment(req.auth!, id);
+    res.status(200).json({ success: true, data: { assignment } });
+  } catch (error) {
+    handleError(res, error);
+  }
+}
+
+export async function handleDeleteAssignment(req: Request, res: Response) {
+  const id = String(req.params.assignmentId ?? "").trim();
+  if (!isValidUuid(id)) {
+    res.status(400).json({
+      success: false,
+      error: { code: "VALIDATION_ERROR", message: "assignmentId must be a valid UUID." },
+    });
+    return;
+  }
+
+  try {
+    await deleteAssignmentSafely(req.auth!, id);
+    res.status(200).json({ success: true, data: { deleted: true } });
   } catch (error) {
     handleError(res, error);
   }

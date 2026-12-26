@@ -4,6 +4,7 @@ import type { AuthenticatedAcadlyUser } from "../types/auth.types";
 import type {
   AssignmentListFilters,
   CreateAssignmentInput,
+  UpdateAssignmentInput,
 } from "../validators/assignment.validator";
 import {
   assertCanManageAssignmentForDivisions,
@@ -541,7 +542,7 @@ export async function listAssignments(
           },
         },
       },
-      _count: { select: { attachments: true } },
+      _count: { select: { attachments: true, completions: true } },
     },
     orderBy: [{ createdAt: "desc" }, { dueDate: "asc" }],
   });
@@ -572,5 +573,515 @@ export async function listAssignments(
       )
       .map((d) => ({ id: d.division.id, name: d.division.name })),
     attachmentCount: row._count.attachments,
+    completionCount: row._count.completions,
   }));
+}
+
+/**
+ * Updates editable properties of an assignment while preserving its identity,
+ * audit trail, and existing student completion history.
+ */
+export async function updateAssignment(
+  auth: AuthenticatedAcadlyUser,
+  assignmentId: string,
+  input: UpdateAssignmentInput
+) {
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.assignment.findUnique({
+    where: { id: assignmentId },
+    select: {
+      id: true,
+      institutionId: true,
+      subjectId: true,
+      title: true,
+      status: true,
+      dueDate: true,
+      publishedAt: true,
+      subject: { select: { id: true, institutionId: true, departmentId: true } },
+      divisions: {
+        select: {
+          divisionId: true,
+          division: {
+            select: { id: true, institutionId: true, departmentId: true, name: true },
+          },
+        },
+      },
+    },
+  });
+
+  if (!existing) {
+    throw new AssignmentServiceError("NOT_FOUND", "Assignment not found.", 404);
+  }
+
+  assertCanManageAssignmentForDivisions(
+    auth,
+    existing.institutionId,
+    existing.divisions.map((entry) => entry.division)
+  );
+
+  if (existing.status === "ARCHIVED") {
+    throw new AssignmentServiceError(
+      "ASSIGNMENT_ARCHIVED",
+      "Archived assignments cannot be edited.",
+      400
+    );
+  }
+
+  const targetSubjectId = input.subjectId ?? existing.subjectId;
+  const targetSubject =
+    input.subjectId && input.subjectId !== existing.subjectId
+      ? await prisma.subject.findFirst({
+          where: {
+            id: input.subjectId,
+            institutionId: existing.institutionId,
+            isActive: true,
+          },
+          select: { id: true, institutionId: true, departmentId: true },
+        })
+      : existing.subject;
+
+  if (!targetSubject) {
+    throw new AssignmentServiceError(
+      "INVALID_SUBJECT",
+      "Target subject was not found, is inactive, or does not belong to this institution.",
+      400
+    );
+  }
+
+  const targetDivisionIds =
+    input.divisionIds ?? existing.divisions.map((d) => d.divisionId);
+  const targetDivisions =
+    input.divisionIds
+      ? await prisma.division.findMany({
+          where: { id: { in: targetDivisionIds }, isActive: true },
+          select: { id: true, institutionId: true, departmentId: true, name: true },
+        })
+      : existing.divisions.map((d) => d.division);
+
+  if (targetDivisions.length !== targetDivisionIds.length) {
+    throw new AssignmentServiceError(
+      "INVALID_DIVISION",
+      "One or more selected divisions were not found or are inactive.",
+      400
+    );
+  }
+
+  for (const division of targetDivisions) {
+    if (
+      division.institutionId !== targetSubject.institutionId ||
+      division.departmentId !== targetSubject.departmentId
+    ) {
+      throw new AssignmentServiceError(
+        "SCOPE_MISMATCH",
+        `Division "${division.name}" does not belong to the selected subject's department and institution.`,
+        400
+      );
+    }
+  }
+
+  assertCanManageAssignmentForDivisions(
+    auth,
+    existing.institutionId,
+    targetDivisions
+  );
+
+  const nextDueDate = input.dueDate ?? existing.dueDate;
+  if (
+    existing.status === "PUBLISHED" &&
+    existing.publishedAt &&
+    nextDueDate.getTime() <= existing.publishedAt.getTime()
+  ) {
+    throw new AssignmentServiceError(
+      "INVALID_DUE_DATE",
+      "Due date must be later than the assignment's publication date.",
+      400
+    );
+  }
+
+  const existingDivIdSet = new Set(existing.divisions.map((d) => d.divisionId));
+  const targetDivIdSet = new Set(targetDivisionIds);
+  const divIdsToRemove = existing.divisions
+    .map((d) => d.divisionId)
+    .filter((id) => !targetDivIdSet.has(id));
+  const divIdsToAdd = targetDivisionIds.filter((id) => !existingDivIdSet.has(id));
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.assignment.update({
+      where: { id: existing.id },
+      data: {
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.description !== undefined
+          ? { description: input.description }
+          : {}),
+        ...(input.instructions !== undefined
+          ? { instructions: input.instructions }
+          : {}),
+        ...(input.taskType !== undefined ? { taskType: input.taskType } : {}),
+        ...(input.subjectId !== undefined ? { subjectId: targetSubjectId } : {}),
+        ...(input.dueDate !== undefined ? { dueDate: input.dueDate } : {}),
+      },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        instructions: true,
+        taskType: true,
+        dueDate: true,
+        status: true,
+        publishedAt: true,
+        createdAt: true,
+        subject: { select: { id: true, code: true, name: true } },
+        _count: { select: { attachments: true, completions: true } },
+      },
+    });
+
+    if (divIdsToRemove.length > 0) {
+      await tx.assignmentDivision.deleteMany({
+        where: {
+          assignmentId: existing.id,
+          divisionId: { in: divIdsToRemove },
+        },
+      });
+    }
+
+    if (divIdsToAdd.length > 0) {
+      await tx.assignmentDivision.createMany({
+        data: divIdsToAdd.map((divisionId) => ({
+          institutionId: existing.institutionId,
+          assignmentId: existing.id,
+          divisionId,
+        })),
+      });
+    }
+
+    await tx.activityLog.create({
+      data: {
+        institutionId: existing.institutionId,
+        actorUserId: auth.userId,
+        action: "UPDATE",
+        entityType: "ASSIGNMENT",
+        entityId: existing.id,
+        summary: `Updated assignment "${updated.title}".`,
+        metadata: {
+          updatedFields: Object.keys(input),
+          ...(input.dueDate
+            ? {
+                previousDueDate: existing.dueDate.toISOString(),
+                newDueDate: input.dueDate.toISOString(),
+              }
+            : {}),
+        },
+      },
+    });
+
+    return {
+      id: updated.id,
+      title: updated.title,
+      description: updated.description,
+      instructions: updated.instructions,
+      taskType: updated.taskType,
+      dueDate: updated.dueDate,
+      status: updated.status,
+      publishedAt: updated.publishedAt,
+      createdAt: updated.createdAt,
+      subject: updated.subject,
+      divisions: targetDivisions.map((d) => ({ id: d.id, name: d.name })),
+      attachmentCount: updated._count.attachments,
+      completionCount: updated._count.completions,
+    };
+  });
+}
+
+/**
+ * Explicitly updates an assignment's due date and records both previous and
+ * new deadlines in ActivityLog.
+ */
+export async function updateAssignmentDeadline(
+  auth: AuthenticatedAcadlyUser,
+  assignmentId: string,
+  newDueDate: Date
+) {
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.assignment.findUnique({
+    where: { id: assignmentId },
+    select: {
+      id: true,
+      institutionId: true,
+      title: true,
+      status: true,
+      dueDate: true,
+      publishedAt: true,
+      divisions: {
+        select: {
+          division: {
+            select: { id: true, institutionId: true, departmentId: true, name: true },
+          },
+        },
+      },
+    },
+  });
+
+  if (!existing) {
+    throw new AssignmentServiceError("NOT_FOUND", "Assignment not found.", 404);
+  }
+
+  assertCanManageAssignmentForDivisions(
+    auth,
+    existing.institutionId,
+    existing.divisions.map((d) => d.division)
+  );
+
+  if (existing.status === "ARCHIVED") {
+    throw new AssignmentServiceError(
+      "ASSIGNMENT_ARCHIVED",
+      "Cannot change the deadline of an archived assignment.",
+      400
+    );
+  }
+
+  if (
+    existing.status === "PUBLISHED" &&
+    existing.publishedAt &&
+    newDueDate.getTime() <= existing.publishedAt.getTime()
+  ) {
+    throw new AssignmentServiceError(
+      "INVALID_DUE_DATE",
+      "New due date must be later than the assignment's publication date.",
+      400
+    );
+  }
+
+  const previousDueDate = existing.dueDate;
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.assignment.update({
+      where: { id: existing.id },
+      data: { dueDate: newDueDate },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        instructions: true,
+        taskType: true,
+        dueDate: true,
+        status: true,
+        publishedAt: true,
+        createdAt: true,
+        subject: { select: { id: true, code: true, name: true } },
+        _count: { select: { attachments: true, completions: true } },
+      },
+    });
+
+    await tx.activityLog.create({
+      data: {
+        institutionId: existing.institutionId,
+        actorUserId: auth.userId,
+        action: "UPDATE",
+        entityType: "ASSIGNMENT",
+        entityId: existing.id,
+        summary: `Updated deadline for "${existing.title}".`,
+        metadata: {
+          changeType: "DEADLINE_UPDATE",
+          previousDueDate: previousDueDate.toISOString(),
+          newDueDate: newDueDate.toISOString(),
+        },
+      },
+    });
+
+    return {
+      previousDueDate: previousDueDate.toISOString(),
+      newDueDate: newDueDate.toISOString(),
+      assignment: {
+        id: updated.id,
+        title: updated.title,
+        description: updated.description,
+        instructions: updated.instructions,
+        taskType: updated.taskType,
+        dueDate: updated.dueDate,
+        status: updated.status,
+        publishedAt: updated.publishedAt,
+        createdAt: updated.createdAt,
+        subject: updated.subject,
+        divisions: existing.divisions.map((d) => ({
+          id: d.division.id,
+          name: d.division.name,
+        })),
+        attachmentCount: updated._count.attachments,
+        completionCount: updated._count.completions,
+      },
+    };
+  });
+}
+
+/**
+ * Archives an assignment so it is excluded from active lists while preserving
+ * all student completion records and attachments.
+ */
+export async function archiveAssignment(
+  auth: AuthenticatedAcadlyUser,
+  assignmentId: string,
+  now: Date = new Date()
+) {
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.assignment.findUnique({
+    where: { id: assignmentId },
+    select: {
+      id: true,
+      institutionId: true,
+      title: true,
+      status: true,
+      divisions: {
+        select: {
+          division: {
+            select: { id: true, institutionId: true, departmentId: true, name: true },
+          },
+        },
+      },
+    },
+  });
+
+  if (!existing) {
+    throw new AssignmentServiceError("NOT_FOUND", "Assignment not found.", 404);
+  }
+
+  assertCanManageAssignmentForDivisions(
+    auth,
+    existing.institutionId,
+    existing.divisions.map((d) => d.division)
+  );
+
+  if (existing.status === "ARCHIVED") {
+    throw new AssignmentServiceError(
+      "ALREADY_ARCHIVED",
+      "This assignment is already archived.",
+      400
+    );
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.assignment.update({
+      where: { id: existing.id },
+      data: {
+        status: "ARCHIVED",
+        archivedAt: now,
+      },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        instructions: true,
+        taskType: true,
+        dueDate: true,
+        status: true,
+        publishedAt: true,
+        createdAt: true,
+        subject: { select: { id: true, code: true, name: true } },
+        _count: { select: { attachments: true, completions: true } },
+      },
+    });
+
+    await tx.activityLog.create({
+      data: {
+        institutionId: existing.institutionId,
+        actorUserId: auth.userId,
+        action: "ARCHIVE",
+        entityType: "ASSIGNMENT",
+        entityId: existing.id,
+        summary: `Archived assignment "${existing.title}".`,
+        metadata: {
+          previousStatus: existing.status,
+          completionRecordsPreserved: updated._count.completions,
+        },
+      },
+    });
+
+    return {
+      id: updated.id,
+      title: updated.title,
+      description: updated.description,
+      instructions: updated.instructions,
+      taskType: updated.taskType,
+      dueDate: updated.dueDate,
+      status: updated.status,
+      publishedAt: updated.publishedAt,
+      createdAt: updated.createdAt,
+      subject: updated.subject,
+      divisions: existing.divisions.map((d) => ({
+        id: d.division.id,
+        name: d.division.name,
+      })),
+      attachmentCount: updated._count.attachments,
+      completionCount: updated._count.completions,
+    };
+  });
+}
+
+/**
+ * Safeguarded deletion: refuses to delete assignments that have student
+ * completion records (directing managers to archive instead).
+ */
+export async function deleteAssignmentSafely(
+  auth: AuthenticatedAcadlyUser,
+  assignmentId: string
+) {
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.assignment.findUnique({
+    where: { id: assignmentId },
+    select: {
+      id: true,
+      institutionId: true,
+      title: true,
+      status: true,
+      divisions: {
+        select: {
+          division: {
+            select: { id: true, institutionId: true, departmentId: true, name: true },
+          },
+        },
+      },
+      _count: { select: { completions: true } },
+    },
+  });
+
+  if (!existing) {
+    throw new AssignmentServiceError("NOT_FOUND", "Assignment not found.", 404);
+  }
+
+  assertCanManageAssignmentForDivisions(
+    auth,
+    existing.institutionId,
+    existing.divisions.map((d) => d.division)
+  );
+
+  if (existing._count.completions > 0) {
+    throw new AssignmentServiceError(
+      "HAS_STUDENT_ACTIVITY",
+      `Cannot delete "${existing.title}" because ${existing._count.completions} student completion record(s) exist. Archive it instead to preserve academic history.`,
+      409
+    );
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.assignmentAttachment.deleteMany({
+      where: { assignmentId: existing.id },
+    });
+    await tx.assignmentDivision.deleteMany({
+      where: { assignmentId: existing.id },
+    });
+    await tx.assignment.delete({ where: { id: existing.id } });
+    await tx.activityLog.create({
+      data: {
+        institutionId: existing.institutionId,
+        actorUserId: auth.userId,
+        action: "DELETE",
+        entityType: "ASSIGNMENT",
+        entityId: existing.id,
+        summary: `Deleted unused assignment "${existing.title}".`,
+      },
+    });
+  });
 }

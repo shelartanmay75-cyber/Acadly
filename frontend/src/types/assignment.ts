@@ -29,6 +29,23 @@ export interface AssignmentRecord {
     name: string;
   }>;
   attachmentCount: number;
+  completionCount?: number;
+}
+
+export interface UpdateAssignmentPayload {
+  title?: string;
+  description?: string | null;
+  instructions?: string | null;
+  taskType?: AssignmentTaskType;
+  subjectId?: string;
+  divisionIds?: string[];
+  dueDate?: string;
+}
+
+export interface DeadlineUpdateResult {
+  previousDueDate: string;
+  newDueDate: string;
+  assignment: AssignmentRecord;
 }
 
 export interface AssignmentFormOptions {

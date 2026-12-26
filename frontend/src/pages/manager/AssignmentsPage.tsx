@@ -1,20 +1,29 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
+  Archive,
+  CalendarClock,
   CheckCircle2,
   ClipboardList,
+  Pencil,
   Plus,
   Send,
+  Trash2,
 } from "lucide-react";
 import { CreateAssignmentModal } from "../../components/assignments/CreateAssignmentModal";
+import { EditAssignmentModal } from "../../components/assignments/EditAssignmentModal";
+import { UpdateDeadlineModal } from "../../components/assignments/UpdateDeadlineModal";
 import { Button } from "../../components/common/Button";
 import { Card } from "../../components/common/Card";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { EmptyState } from "../../components/common/EmptyState";
+import { IconButton } from "../../components/common/IconButton";
 import { PageHeader } from "../../components/common/PageHeader";
 import { Skeleton } from "../../components/common/Skeleton";
 import { StatusBadge, type BadgeTone } from "../../components/common/StatusBadge";
 import {
+  archiveAssignmentApi,
+  deleteAssignmentApi,
   fetchAssignmentOptions,
   fetchAssignments,
   publishAssignmentApi,
@@ -65,10 +74,22 @@ export function AssignmentsPage() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<AssignmentRecord | null>(null);
+  const [deadlineTarget, setDeadlineTarget] = useState<AssignmentRecord | null>(
+    null
+  );
   const [publishTarget, setPublishTarget] = useState<AssignmentRecord | null>(
     null
   );
+  const [archiveTarget, setArchiveTarget] = useState<AssignmentRecord | null>(
+    null
+  );
+  const [deleteTarget, setDeleteTarget] = useState<AssignmentRecord | null>(
+    null
+  );
   const [isPublishing, setIsPublishing] = useState(false);
+  const [isArchiving, setIsArchiving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const loadAssignments = useCallback(async () => {
     setIsLoading(true);
@@ -117,6 +138,47 @@ export function AssignmentsPage() {
     }
 
     setSuccessMsg(`"${res.data.title}" has been published.`);
+    void loadAssignments();
+  };
+
+  const handleConfirmArchive = async () => {
+    if (!archiveTarget) return;
+    setError(null);
+    setSuccessMsg(null);
+    setIsArchiving(true);
+
+    const res = await archiveAssignmentApi(archiveTarget.id);
+    setIsArchiving(false);
+    setArchiveTarget(null);
+
+    if (res.error || !res.data) {
+      setError(res.error?.message ?? "Unable to archive assignment.");
+      return;
+    }
+
+    setSuccessMsg(
+      `"${res.data.title}" was archived. Existing completion records were preserved.`
+    );
+    void loadAssignments();
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setError(null);
+    setSuccessMsg(null);
+    setIsDeleting(true);
+
+    const res = await deleteAssignmentApi(deleteTarget.id);
+    setIsDeleting(false);
+    const title = deleteTarget.title;
+    setDeleteTarget(null);
+
+    if (res.error) {
+      setError(res.error.message);
+      return;
+    }
+
+    setSuccessMsg(`"${title}" was deleted.`);
     void loadAssignments();
   };
 
@@ -316,23 +378,53 @@ export function AssignmentsPage() {
                       {formatDate(a.createdAt)}
                     </td>
                     <td className="px-5 py-3.5 text-right">
-                      {a.status === "DRAFT" ? (
-                        <Button
-                          variant="secondary"
+                      <div className="inline-flex items-center justify-end gap-1">
+                        {a.status === "DRAFT" && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            leftIcon={<Send className="h-3 w-3" />}
+                            onClick={() => setPublishTarget(a)}
+                          >
+                            Publish
+                          </Button>
+                        )}
+                        {a.status !== "ARCHIVED" && (
+                          <>
+                            <IconButton
+                              label="Edit assignment"
+                              size="sm"
+                              onClick={() => setEditTarget(a)}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </IconButton>
+                            <IconButton
+                              label="Update deadline"
+                              size="sm"
+                              onClick={() => setDeadlineTarget(a)}
+                            >
+                              <CalendarClock className="h-3.5 w-3.5" />
+                            </IconButton>
+                            <IconButton
+                              label="Archive assignment"
+                              size="sm"
+                              onClick={() => setArchiveTarget(a)}
+                            >
+                              <Archive className="h-3.5 w-3.5" />
+                            </IconButton>
+                          </>
+                        )}
+                        <IconButton
+                          label="Delete assignment"
                           size="sm"
-                          leftIcon={<Send className="h-3 w-3" />}
-                          onClick={() => setPublishTarget(a)}
+                          onClick={() => setDeleteTarget(a)}
                         >
-                          Publish
-                        </Button>
-                      ) : (
-                        <span
-                          className="text-xs"
-                          style={{ color: "var(--mgr-text-muted)" }}
-                        >
-                          —
-                        </span>
-                      )}
+                          <Trash2
+                            className="h-3.5 w-3.5"
+                            style={{ color: "var(--mgr-rose)" }}
+                          />
+                        </IconButton>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -364,6 +456,52 @@ export function AssignmentsPage() {
         isBusy={isPublishing}
         onCancel={() => setPublishTarget(null)}
         onConfirm={() => void handleConfirmPublish()}
+      />
+
+      <EditAssignmentModal
+        assignment={editTarget}
+        options={options}
+        onClose={() => setEditTarget(null)}
+        onUpdated={(updated) => {
+          setSuccessMsg(`Updated "${updated.title}".`);
+          void loadAssignments();
+        }}
+      />
+
+      <UpdateDeadlineModal
+        assignment={deadlineTarget}
+        onClose={() => setDeadlineTarget(null)}
+        onUpdated={(result) => {
+          setSuccessMsg(
+            `Deadline for "${result.assignment.title}" updated from ${formatDate(result.previousDueDate)} to ${formatDate(result.newDueDate)}.`
+          );
+          void loadAssignments();
+        }}
+      />
+
+      <ConfirmDialog
+        open={archiveTarget !== null}
+        title="Archive assignment?"
+        description={`"${archiveTarget?.title ?? ""}" will no longer appear as an active assignment. All completion records and attachments will be preserved.`}
+        confirmLabel="Archive"
+        isBusy={isArchiving}
+        onCancel={() => setArchiveTarget(null)}
+        onConfirm={() => void handleConfirmArchive()}
+      />
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Delete assignment?"
+        description={
+          (deleteTarget?.completionCount ?? 0) > 0
+            ? `"${deleteTarget?.title ?? ""}" has ${deleteTarget?.completionCount} student completion record(s). Deletion is blocked to protect academic history — please archive this assignment instead.`
+            : `Are you sure you want to permanently delete "${deleteTarget?.title ?? ""}"? Any related completion records or history cannot be recovered.`
+        }
+        confirmLabel="Delete"
+        danger
+        isBusy={isDeleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void handleConfirmDelete()}
       />
     </div>
   );
