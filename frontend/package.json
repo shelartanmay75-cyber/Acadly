@@ -1,0 +1,20 @@
+{
+  "name": "acadly-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Acadly frontend – Supabase Auth client configuration",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.57.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.2",
+    "vite": "^7.1.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

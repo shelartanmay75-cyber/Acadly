@@ -13,6 +13,12 @@ export interface DatabaseEnvConfig {
   logQueries: boolean;
 }
 
+export interface SupabaseEnvConfig {
+  url: string;
+  anonKey: string;
+  serviceRoleKey: string | undefined;
+}
+
 const VALID_NODE_ENVS: ReadonlySet<string> = new Set([
   "development",
   "test",
@@ -159,4 +165,62 @@ export function getDatabaseConfig(): DatabaseEnvConfig {
   };
 
   return cachedConfig;
+}
+
+let cachedSupabaseConfig: SupabaseEnvConfig | null = null;
+
+function validateSupabaseUrl(value: string): string {
+  const trimmed = value.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(
+      "Environment variable SUPABASE_URL is not a valid URL. Expected format: https://<project-ref>.supabase.co"
+    );
+  }
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(
+      "Environment variable SUPABASE_URL must use https:// (or http:// for local Supabase CLI)."
+    );
+  }
+
+  return trimmed;
+}
+
+/**
+ * Lazily loads, validates, and caches Supabase Auth configuration.
+ * Secrets are never included in thrown error messages.
+ */
+export function getSupabaseConfig(): SupabaseEnvConfig {
+  if (cachedSupabaseConfig) {
+    return cachedSupabaseConfig;
+  }
+
+  loadLocalEnvFile();
+
+  const rawUrl = process.env.SUPABASE_URL;
+  if (!rawUrl || !rawUrl.trim()) {
+    throw new Error(
+      "Missing required environment variable SUPABASE_URL. Check backend/.env.example for the expected format."
+    );
+  }
+
+  const rawAnonKey = process.env.SUPABASE_ANON_KEY;
+  if (!rawAnonKey || !rawAnonKey.trim()) {
+    throw new Error(
+      "Missing required environment variable SUPABASE_ANON_KEY. Check backend/.env.example for the expected format."
+    );
+  }
+
+  const rawServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+
+  cachedSupabaseConfig = {
+    url: validateSupabaseUrl(rawUrl),
+    anonKey: rawAnonKey.trim(),
+    serviceRoleKey: rawServiceRoleKey || undefined,
+  };
+
+  return cachedSupabaseConfig;
 }
