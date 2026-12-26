@@ -1,0 +1,212 @@
+/* Acadly Manager Shell tokens, transitions & reusable UI styles */
+/* Preserves existing ThemeToggle squash animation and Prompt 1 Dashboard styling. */
+
+.mgr-shell,
+html[data-theme="dark"] .mgr-shell {
+  --mgr-bg: #0a0a0c;
+  --mgr-surface: #151519;
+  --mgr-surface-hover: #1a1a20;
+  --mgr-surface-subtle: #101014;
+  --mgr-border: #25252c;
+  --mgr-border-hover: #34343e;
+  --mgr-text-primary: #f4f4f5;
+  --mgr-text-secondary: #a1a1aa;
+  --mgr-text-muted: #71717a;
+  --mgr-blue: #007fff;
+  --mgr-blue-soft: rgba(0, 127, 255, 0.12);
+  --mgr-blue-border: rgba(0, 127, 255, 0.28);
+  --mgr-rose: #ff3b81;
+  --mgr-rose-soft: rgba(255, 59, 129, 0.12);
+  --mgr-rose-border: rgba(255, 59, 129, 0.28);
+  --mgr-overlay: rgba(5, 5, 8, 0.72);
+  --mgr-skeleton-a: #18181f;
+  --mgr-skeleton-b: #23232c;
+  --mgr-success: #22c55e;
+  --mgr-success-soft: rgba(34, 197, 94, 0.12);
+  --mgr-success-border: rgba(34, 197, 94, 0.28);
+  --mgr-warning: #f59e0b;
+  --mgr-warning-soft: rgba(245, 158, 11, 0.12);
+  --mgr-warning-border: rgba(245, 158, 11, 0.28);
+  background-color: var(--mgr-bg);
+  color: var(--mgr-text-primary);
+}
+
+html[data-theme="light"] .mgr-shell {
+  --mgr-bg: #f6f7fa;
+  --mgr-surface: #ffffff;
+  --mgr-surface-hover: #fafbfe;
+  --mgr-surface-subtle: #f1f3f7;
+  --mgr-border: #e3e5ec;
+  --mgr-border-hover: #cfd3de;
+  --mgr-text-primary: #0f1117;
+  --mgr-text-secondary: #525766;
+  --mgr-text-muted: #757b8c;
+  --mgr-blue: #0066cc;
+  --mgr-blue-soft: rgba(0, 102, 204, 0.09);
+  --mgr-blue-border: rgba(0, 102, 204, 0.24);
+  --mgr-rose: #d91b60;
+  --mgr-rose-soft: rgba(217, 27, 96, 0.08);
+  --mgr-rose-border: rgba(217, 27, 96, 0.24);
+  --mgr-overlay: rgba(15, 17, 23, 0.4);
+  --mgr-skeleton-a: #e8eaf1;
+  --mgr-skeleton-b: #f3f4f8;
+  --mgr-success: #15803d;
+  --mgr-success-soft: rgba(21, 128, 61, 0.09);
+  --mgr-success-border: rgba(21, 128, 61, 0.24);
+  --mgr-warning: #b45309;
+  --mgr-warning-soft: rgba(180, 83, 9, 0.09);
+  --mgr-warning-border: rgba(180, 83, 9, 0.24);
+}
+
+.mgr-shell {
+  min-height: 100vh;
+  transition:
+    background-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Smooth collapsible sidebar width transition */
+.mgr-sidebar {
+  width: 256px;
+  transition: width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mgr-sidebar[data-collapsed="true"] {
+  width: 72px;
+}
+
+/* Tap-pill glide for active sidebar nav item */
+.mgr-active-pill {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
+  will-change: transform;
+}
+
+/* Reusable button press feedback */
+.mgr-press {
+  transition:
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 110ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mgr-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Smooth dropdown menu entrance */
+@keyframes mgr-dropdown-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.mgr-dropdown {
+  transform-origin: top right;
+  animation: mgr-dropdown-in 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Mobile drawer transitions */
+@keyframes mgr-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes mgr-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.mgr-drawer-panel {
+  animation: mgr-drawer-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mgr-backdrop {
+  animation: mgr-backdrop-in 180ms ease both;
+}
+
+/* Dialog entrance */
+@keyframes mgr-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.mgr-dialog {
+  animation: mgr-dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Tooltip reveal when sidebar collapsed */
+.mgr-nav-tooltip {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-4px, -50%);
+  transition:
+    opacity 130ms ease,
+    transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.group:hover .mgr-nav-tooltip,
+.group:focus-visible .mgr-nav-tooltip {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+
+/* Reusable skeleton shimmer */
+@keyframes mgr-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.mgr-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--mgr-skeleton-a) 25%,
+    var(--mgr-skeleton-b) 50%,
+    var(--mgr-skeleton-a) 75%
+  );
+  background-size: 200% 100%;
+  animation: mgr-shimmer 1.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mgr-shell,
+  .mgr-sidebar,
+  .mgr-active-pill,
+  .mgr-press,
+  .mgr-dropdown,
+  .mgr-drawer-panel,
+  .mgr-backdrop,
+  .mgr-dialog,
+  .mgr-nav-tooltip,
+  .mgr-skeleton {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}

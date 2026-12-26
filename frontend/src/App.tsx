@@ -1,11 +1,14 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { ALL_MANAGER_NAV_ITEMS } from "./config/managerNav";
 import { AuthProvider } from "./context/AuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
+import { ManagerLayout } from "./layouts/ManagerLayout";
 import { AuthCallbackPage } from "./pages/auth/AuthCallbackPage";
 import { AuthenticatedHomePage } from "./pages/auth/AuthenticatedHomePage";
 import { LandingPage } from "./pages/auth/LandingPage";
 import { LoginPage } from "./pages/auth/LoginPage";
 import { ManagerDashboardPage } from "./pages/manager/ManagerDashboardPage";
+import { ManagerPlaceholderPage } from "./pages/manager/ManagerPlaceholderPage";
 import { ProtectedRoute } from "./routes/ProtectedRoute";
 import { PublicOnlyRoute } from "./routes/PublicOnlyRoute";
 
@@ -27,7 +30,18 @@ export function App() {
             {/* Protected authenticated routes (role permissions deferred) */}
             <Route element={<ProtectedRoute />}>
               <Route path="/app" element={<AuthenticatedHomePage />} />
-              <Route path="/manager" element={<ManagerDashboardPage />} />
+              <Route path="/manager" element={<ManagerLayout />}>
+                <Route index element={<ManagerDashboardPage />} />
+                {ALL_MANAGER_NAV_ITEMS.filter(
+                  (item) => item.path && item.path !== "/manager"
+                ).map((item) => (
+                  <Route
+                    key={item.id}
+                    path={item.path!.replace(/^\/manager\//, "")}
+                    element={<ManagerPlaceholderPage item={item} />}
+                  />
+                ))}
+              </Route>
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />

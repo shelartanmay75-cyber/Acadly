@@ -97,11 +97,12 @@ export function ManagerDashboardPage() {
   const isLoading = status === "loading";
 
   return (
-    <div className="md-shell pb-12">
+    <div className="md-shell min-h-full pb-12">
       <ManagerDashboardHeader
         user={user}
         isBusy={isBusy}
         onLogout={() => void logout()}
+        showTopBar={false}
       />
 
       <main className="mx-auto mt-6 max-w-6xl space-y-6 px-4 sm:px-6 lg:px-8">

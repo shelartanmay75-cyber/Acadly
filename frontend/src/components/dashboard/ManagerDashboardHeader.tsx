@@ -7,6 +7,7 @@ interface ManagerDashboardHeaderProps {
   user: BackendUserProfile | null;
   isBusy: boolean;
   onLogout: () => void;
+  showTopBar?: boolean;
 }
 
 function getInitials(name: string): string {
@@ -33,59 +34,61 @@ export function ManagerDashboardHeader({
   user,
   isBusy,
   onLogout,
+  showTopBar = true,
 }: ManagerDashboardHeaderProps) {
   const displayName = user?.fullName?.trim() || "Academic Manager";
   const firstName = getFirstName(user?.fullName);
 
   return (
     <>
-      {/* Minimal full-width top bar reusing existing BrandMark & ThemeToggle (no sidebar) */}
-      <div
-        className="border-b"
-        style={{
-          borderColor: "var(--md-border)",
-          backgroundColor: "var(--md-bg)",
-        }}
-      >
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
-            <BrandMark />
-            <span
-              className="hidden h-4 w-px sm:inline-block"
-              style={{ backgroundColor: "var(--md-border-hover)" }}
-              aria-hidden="true"
-            />
-            <span
-              className="hidden text-xs font-medium tracking-wide sm:inline-block"
-              style={{ color: "var(--md-text-secondary)" }}
-            >
-              Manager Panel
-            </span>
-          </div>
+      {showTopBar && (
+        <div
+          className="border-b"
+          style={{
+            borderColor: "var(--md-border)",
+            backgroundColor: "var(--md-bg)",
+          }}
+        >
+          <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+            <div className="flex items-center gap-3">
+              <BrandMark />
+              <span
+                className="hidden h-4 w-px sm:inline-block"
+                style={{ backgroundColor: "var(--md-border-hover)" }}
+                aria-hidden="true"
+              />
+              <span
+                className="hidden text-xs font-medium tracking-wide sm:inline-block"
+                style={{ color: "var(--md-text-secondary)" }}
+              >
+                Manager Panel
+              </span>
+            </div>
 
-          <div className="flex items-center gap-3">
-            <ThemeToggle />
-            <button
-              type="button"
-              onClick={onLogout}
-              disabled={isBusy}
-              className="md-btn inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
-              style={{
-                backgroundColor: "var(--md-surface)",
-                borderColor: "var(--md-border)",
-                color: "var(--md-text-primary)",
-              }}
-            >
-              {isBusy ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <LogOut className="h-3.5 w-3.5" />
-              )}
-              <span className="hidden sm:inline">Sign out</span>
-            </button>
+            <div className="flex items-center gap-3">
+              <ThemeToggle />
+              <button
+                type="button"
+                onClick={onLogout}
+                disabled={isBusy}
+                className="md-btn inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
+                style={{
+                  backgroundColor: "var(--md-surface)",
+                  borderColor: "var(--md-border)",
+                  color: "var(--md-text-primary)",
+                }}
+              >
+                {isBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <LogOut className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden sm:inline">Sign out</span>
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Dashboard title, welcome message, and manager profile area */}
       <div className="mx-auto max-w-6xl px-4 pt-8 sm:px-6 lg:px-8">
