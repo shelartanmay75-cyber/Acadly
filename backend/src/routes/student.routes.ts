@@ -34,10 +34,12 @@ const csvUpload = multer({
   },
   fileFilter: (_req, file, cb) => {
     const lowerName = file.originalname.toLowerCase();
+    const mime = file.mimetype.toLowerCase();
     const isCsvExt = lowerName.endsWith(".csv");
-    const isCsvMime = ALLOWED_CSV_MIMES.has(file.mimetype.toLowerCase());
+    const isAllowedMime =
+      ALLOWED_CSV_MIMES.has(mime) || mime === "application/octet-stream";
 
-    if (!isCsvExt && !isCsvMime) {
+    if (!isCsvExt || !isAllowedMime) {
       cb(new Error("Only .csv files are accepted for student import."));
       return;
     }

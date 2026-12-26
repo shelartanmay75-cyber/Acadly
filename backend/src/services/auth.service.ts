@@ -50,10 +50,11 @@ function extractVerifiedIdentity(
     );
   }
 
+  // Rely strictly on Supabase Auth's server-managed verification timestamps.
+  // Never trust user-editable `user_metadata.email_verified`.
   const emailVerified =
     Boolean(supabaseUser.email_confirmed_at) ||
-    Boolean(supabaseUser.confirmed_at) ||
-    supabaseUser.user_metadata?.email_verified === true;
+    Boolean(supabaseUser.confirmed_at);
 
   const fullNameRaw =
     typeof supabaseUser.user_metadata?.full_name === "string"

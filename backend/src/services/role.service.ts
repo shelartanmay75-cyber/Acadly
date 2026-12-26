@@ -44,6 +44,17 @@ export async function assignInstitutionRole(
     throw new AuthorizationError("NOT_FOUND", "Target user not found.", 404);
   }
 
+  if (
+    targetUser.accountStatus === "SUSPENDED" ||
+    targetUser.accountStatus === "DEACTIVATED"
+  ) {
+    throw new AuthorizationError(
+      "ACCOUNT_INACTIVE",
+      "Cannot assign an active role to a suspended or deactivated user account.",
+      400
+    );
+  }
+
   if (!institution || institution.status !== "ACTIVE") {
     throw new AuthorizationError(
       "INVALID_INSTITUTION",

@@ -162,6 +162,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         if (event === "SIGNED_IN") {
+          // On /auth/callback, AuthCallbackPage explicitly runs
+          // completeOAuthCallback() -> verifyWithBackend(). Skipping here
+          // avoids a duplicate verification race that could falsely bounce
+          // a valid login back to /login.
+          if (window.location.pathname === "/auth/callback") {
+            return;
+          }
           void verifyWithBackend(nextSession);
         }
       });

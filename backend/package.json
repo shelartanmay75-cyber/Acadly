@@ -8,6 +8,7 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
+    "test": "node --test tests/phase1.integration.test.js",
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",
     "prisma:format": "prisma format",
