@@ -954,3 +954,43 @@ export async function listStudentsInScope(
     orderBy: [{ currentAcademicYear: "desc" }, { rollNumber: "asc" }],
   });
 }
+
+/**
+ * Returns a single student record with safe academic profile fields.
+ * Callers MUST enforce `assertCanAccessStudentRecord` before returning data.
+ */
+export async function getStudentProfileById(studentId: string) {
+  const prisma = getPrismaClient();
+  return prisma.student.findUnique({
+    where: { id: studentId },
+    select: {
+      id: true,
+      userId: true,
+      rollNumber: true,
+      enrollmentNumber: true,
+      admissionYear: true,
+      currentAcademicYear: true,
+      status: true,
+      enrolledAt: true,
+      createdAt: true,
+      user: {
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          avatarUrl: true,
+          accountStatus: true,
+        },
+      },
+      institution: {
+        select: { id: true, code: true, name: true },
+      },
+      department: {
+        select: { id: true, code: true, name: true },
+      },
+      division: {
+        select: { id: true, name: true, academicYear: true },
+      },
+    },
+  });
+}

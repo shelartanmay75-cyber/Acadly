@@ -4,6 +4,7 @@ import express, {
   type Response,
 } from "express";
 import authRouter from "./routes/auth.routes";
+import roleRouter from "./routes/role.routes";
 import studentRouter from "./routes/student.routes";
 
 function getAllowedOrigins(): Set<string> {
@@ -56,6 +57,9 @@ export function createApp(): express.Express {
 
   // Manager-only student pre-registration & CSV import routes.
   app.use("/api/students", studentRouter);
+
+  // Super Admin role assignment routes (self-promotion forbidden).
+  app.use("/api/roles", roleRouter);
 
   // 404 handler for unknown routes.
   app.use((_req: Request, res: Response) => {

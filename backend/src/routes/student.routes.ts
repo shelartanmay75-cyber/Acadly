@@ -6,12 +6,17 @@ import express, {
 } from "express";
 import multer from "multer";
 import {
+  handleGetStudentById,
   handleImportStudentsCsv,
   handleListStudents,
   handlePreRegisterStudent,
 } from "../controllers/student.controller";
+import { PERMISSIONS } from "../config/permissions";
 import { authenticateRequest } from "../middleware/auth.middleware";
-import { requireManagerAuthority } from "../middleware/managerScope.middleware";
+import {
+  requirePermission,
+  requireStudentRecordAccess,
+} from "../middleware/authorize.middleware";
 
 const MAX_CSV_BYTES = 2 * 1024 * 1024; // 2 MB
 const ALLOWED_CSV_MIMES = new Set([
@@ -77,17 +82,34 @@ function handleCsvUploadMiddleware(
 
 const studentRouter = Router();
 
-// All student onboarding endpoints require verified authentication AND active
-// Manager / Super Admin authority. Students are always denied.
-studentRouter.use(authenticateRequest, requireManagerAuthority);
+// All student endpoints require verified authentication.
+studentRouter.use(authenticateRequest);
 
-studentRouter.get("/", handleListStudents);
-studentRouter.post("/pre-register", handlePreRegisterStudent);
+// Scoped student list & onboarding routes (Manager / Super Admin only).
+studentRouter.get(
+  "/",
+  requirePermission(PERMISSIONS.STUDENT_READ_SCOPED),
+  handleListStudents
+);
+studentRouter.post(
+  "/pre-register",
+  requirePermission(PERMISSIONS.STUDENT_MANAGE),
+  handlePreRegisterStudent
+);
 studentRouter.post(
   "/import",
+  requirePermission(PERMISSIONS.STUDENT_IMPORT),
   express.text({ type: ["text/csv", "application/csv"], limit: "2mb" }),
   handleCsvUploadMiddleware,
   handleImportStudentsCsv
+);
+
+// Individual student profile (strict IDOR guard: self-read for students,
+// scope-checked for managers, full access for platform Super Admin).
+studentRouter.get(
+  "/:studentId",
+  requireStudentRecordAccess((req) => String(req.params.studentId ?? "")),
+  handleGetStudentById
 );
 
 export default studentRouter;
