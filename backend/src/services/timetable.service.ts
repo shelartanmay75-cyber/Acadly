@@ -417,7 +417,15 @@ export async function updateTimetableEntry(
       startTime: true,
       endTime: true,
       academicYear: true,
-      division: { select: { id: true, institutionId: true, departmentId: true } },
+      division: {
+        select: {
+          id: true,
+          institutionId: true,
+          departmentId: true,
+          name: true,
+          academicYear: true,
+        },
+      },
     },
   });
 
@@ -444,6 +452,14 @@ export async function updateTimetableEntry(
   const nextEnd = input.endTime ?? existing.endTime;
   const nextDay = input.dayOfWeek ?? existing.dayOfWeek;
   const nextYear = input.academicYear ?? existing.academicYear;
+
+  if (nextYear !== existing.division.academicYear) {
+    throw new TimetableServiceError(
+      "ACADEMIC_YEAR_MISMATCH",
+      `Division "${existing.division.name}" belongs to academic year "${existing.division.academicYear}".`,
+      400
+    );
+  }
 
   if (nextEnd.getTime() <= nextStart.getTime()) {
     throw new TimetableServiceError(
