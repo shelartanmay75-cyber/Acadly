@@ -8,6 +8,7 @@ import {
   divisionRouter,
   subjectRouter,
 } from "./routes/academics.routes";
+import assignmentRouter from "./routes/assignment.routes";
 import authRouter from "./routes/auth.routes";
 import dashboardRouter from "./routes/dashboard.routes";
 import roleRouter from "./routes/role.routes";
@@ -74,6 +75,9 @@ export function createApp(): express.Express {
   app.use("/api/departments", departmentRouter);
   app.use("/api/divisions", divisionRouter);
   app.use("/api/subjects", subjectRouter);
+
+  // Centralised assignment creation, listing & publishing routes.
+  app.use("/api/assignments", assignmentRouter);
 
   // 404 handler for unknown routes.
   app.use((_req: Request, res: Response) => {

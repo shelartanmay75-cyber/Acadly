@@ -8,6 +8,7 @@ import { AuthenticatedHomePage } from "./pages/auth/AuthenticatedHomePage";
 import { LandingPage } from "./pages/auth/LandingPage";
 import { LoginPage } from "./pages/auth/LoginPage";
 import { AcademicsPage } from "./pages/manager/AcademicsPage";
+import { AssignmentsPage } from "./pages/manager/AssignmentsPage";
 import { ManagerDashboardPage } from "./pages/manager/ManagerDashboardPage";
 import { ManagerPlaceholderPage } from "./pages/manager/ManagerPlaceholderPage";
 import { StudentsPage } from "./pages/manager/StudentsPage";
@@ -37,13 +38,15 @@ export function App() {
                 <Route path="students" element={<StudentsPage />} />
                 <Route path="departments" element={<AcademicsPage initialTab="departments" />} />
                 <Route path="subjects" element={<AcademicsPage initialTab="subjects" />} />
+                <Route path="assignments" element={<AssignmentsPage />} />
                 {ALL_MANAGER_NAV_ITEMS.filter(
                   (item) =>
                     item.path &&
                     item.path !== "/manager" &&
                     item.path !== "/manager/students" &&
                     item.path !== "/manager/departments" &&
-                    item.path !== "/manager/subjects"
+                    item.path !== "/manager/subjects" &&
+                    item.path !== "/manager/assignments"
                 ).map((item) => (
                   <Route
                     key={item.id}
