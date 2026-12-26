@@ -101,6 +101,72 @@ export function canManageDivision(
 }
 
 /**
+ * Checks whether the caller has institution-wide management authority
+ * (platform admin, institution SUPER_ADMIN, or MANAGER with INSTITUTION scope).
+ */
+export function canManageInstitution(
+  auth: AuthenticatedAcadlyUser,
+  institutionId: string
+): boolean {
+  if (auth.isPlatformAdmin) {
+    return true;
+  }
+
+  const isInstitutionSuperAdmin = auth.institutionRoles.some(
+    (r) => r.institutionId === institutionId && r.role === "SUPER_ADMIN"
+  );
+  if (isInstitutionSuperAdmin) {
+    return true;
+  }
+
+  const hasManagerRole = auth.institutionRoles.some(
+    (r) => r.institutionId === institutionId && r.role === "MANAGER"
+  );
+  if (!hasManagerRole) {
+    return false;
+  }
+
+  const managerProfile = auth.managerProfiles.find(
+    (m) => m.institutionId === institutionId
+  );
+  return Boolean(
+    managerProfile?.scopes.some((s) => s.scopeType === "INSTITUTION")
+  );
+}
+
+/**
+ * Checks whether the caller can manage a department (create/edit divisions or
+ * subjects inside it). Requires platform admin, institution SUPER_ADMIN, or
+ * MANAGER with INSTITUTION scope or DEPARTMENT scope matching `departmentId`.
+ * Division-only managers return false.
+ */
+export function canManageDepartment(
+  auth: AuthenticatedAcadlyUser,
+  institutionId: string,
+  departmentId: string
+): boolean {
+  if (canManageInstitution(auth, institutionId)) {
+    return true;
+  }
+
+  const hasManagerRole = auth.institutionRoles.some(
+    (r) => r.institutionId === institutionId && r.role === "MANAGER"
+  );
+  if (!hasManagerRole) {
+    return false;
+  }
+
+  const managerProfile = auth.managerProfiles.find(
+    (m) => m.institutionId === institutionId
+  );
+  return Boolean(
+    managerProfile?.scopes.some(
+      (s) => s.scopeType === "DEPARTMENT" && s.departmentId === departmentId
+    )
+  );
+}
+
+/**
  * Checks whether the authenticated user has manager access to at least one
  * scope inside the given institution.
  */

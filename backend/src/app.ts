@@ -3,6 +3,11 @@ import express, {
   type Request,
   type Response,
 } from "express";
+import {
+  departmentRouter,
+  divisionRouter,
+  subjectRouter,
+} from "./routes/academics.routes";
 import authRouter from "./routes/auth.routes";
 import dashboardRouter from "./routes/dashboard.routes";
 import roleRouter from "./routes/role.routes";
@@ -64,6 +69,11 @@ export function createApp(): express.Express {
 
   // Scoped Manager Dashboard statistics & overview endpoint.
   app.use("/api/dashboard", dashboardRouter);
+
+  // Department, Division & Subject management routes.
+  app.use("/api/departments", departmentRouter);
+  app.use("/api/divisions", divisionRouter);
+  app.use("/api/subjects", subjectRouter);
 
   // 404 handler for unknown routes.
   app.use((_req: Request, res: Response) => {
